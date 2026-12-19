@@ -14,6 +14,27 @@ def read_log(path):
         return ""
 
 
+def normalized_log(path):
+    return read_log(path).replace("\r\n", "\n")
+
+
+def wait_for(path, expected, timeout=8):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if expected in normalized_log(path):
+            return
+        time.sleep(0.1)
+    raise RuntimeError("expected output not found: " + expected)
+
+
+def send_text(connection, text):
+    key_names = {" ": "spc", "/": "slash", ".": "dot", "\n": "ret"}
+    for character in text:
+        key = key_names.get(character, character)
+        connection.sendall(("sendkey " + key + "\n").encode())
+        time.sleep(0.12)
+
+
 def main():
     if len(sys.argv) != 3:
         print("usage: test-keyboard.py IMAGE LOG", file=sys.stderr)
@@ -57,27 +78,25 @@ def main():
             time.sleep(0.1)
         if connection is None:
             raise RuntimeError("QEMU monitor is unavailable")
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            if "Keyboard: ready" in read_log(log):
-                break
-            if process.poll() is not None:
-                raise RuntimeError("QEMU exited before keyboard initialization")
-            time.sleep(0.1)
-        else:
-            raise RuntimeError("keyboard initialization timed out")
-        for key in ("a", "b", "ret"):
-            connection.sendall(("sendkey " + key + "\n").encode())
-            time.sleep(0.25)
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:
-            if "ab\n" in read_log(log).replace("\r\n", "\n"):
-                print("Keyboard: sendkey echo OK")
-                return 0
-            time.sleep(0.1)
-        raise RuntimeError("keyboard echo did not contain ab")
+        wait_for(log, "lumos> ")
+        send_text(connection, "echo ab\n")
+        wait_for(log, "echo ab\nab\n")
+        send_text(connection, "ls\n")
+        wait_for(log, "hello.txt")
+        send_text(connection, "cat /hello.txt\n")
+        wait_for(log, "Hello from Lumos!")
+        send_text(connection, "ps\n")
+        wait_for(log, "RUNNING")
+        send_text(connection, "meminfo\n")
+        wait_for(log, "Free pages:")
+        send_text(connection, "help\n")
+        wait_for(log, "clear")
+        send_text(connection, "clear\n")
+        wait_for(log, "\x1b[2J")
+        print("Keyboard and shell: OK")
+        return 0
     except Exception as error:
-        print("Keyboard test failed: " + str(error), file=sys.stderr)
+        print("Keyboard/shell test failed: " + str(error), file=sys.stderr)
         output = read_log(log)
         if output:
             print(output, file=sys.stderr)

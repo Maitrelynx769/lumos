@@ -23,7 +23,9 @@ kernel/main.c (64 bits)
   - allocateur physique et auto-test
   - mappings 4 Kio et auto-test
   - heap à slabs et auto-test
+  - RAMFS et auto-test
   - scheduler, PIT 100 Hz et clavier PS/2
+  - shell interactif et console VGA/série
       |
       +----> drivers/vga.c         mode texte 80x25
       +----> drivers/framebuffer.c mode RGB 32 bits
@@ -43,6 +45,9 @@ Le noyau est lié à `1 MiB`. La pagination identité permet au code, aux donné
 | `kernel/paging.c` | Mapping 4 Kio, demapping et invalidation TLB |
 | `kernel/heap.c` | Allocation par slabs et classes de taille |
 | `kernel/scheduler.c` | Tâches, frames de contexte et round-robin |
+| `kernel/console.c` | Sortie unifiée VGA et série |
+| `kernel/shell.c` | Édition de ligne et commandes interactives |
+| `fs/ramfs.c` | Fichiers en RAM, listing, lecture et suppression |
 | `kernel/main.c` | Ordre d’initialisation et auto-tests |
 | `drivers/gdt.*` | Descripteur GDT et rechargement des segments |
 | `drivers/idt.*` | Portes d’interruption, stubs et handler C |
@@ -52,7 +57,7 @@ Le noyau est lié à `1 MiB`. La pagination identité permet au code, aux donné
 | `drivers/vga.c` | Tampon texte VGA 80×25 |
 | `drivers/framebuffer.c` | Pixels, rectangles, glyphes et demo |
 | `drivers/serial.c` | Sortie COM1 pour les tests headless |
-| `fs/`, `ui/` | Frontières prévues pour les étapes 3 et 4 |
+| `ui/` | Frontière prévue pour le serveur graphique de l’étape 4 |
 
 ## Pagination initiale et pagination 4 Kio
 
@@ -95,6 +100,19 @@ Les masques sont initialement à `0xFF`, puis le PIT et le clavier démasquent l
 
 Le scheduler sauvegarde le frame complet de la tâche interrompue, choisit la suivante et copie son frame sur sa pile. `scheduler_resume_frame` indique à l’assembleur quelle pile restaurer avant les `pop` et le `iretq`. Le format exact, y compris `rsp` et `ss`, est expliqué dans [les concepts de l’étape 2](step-02-foundations.md).
 
+## Shell et RAMFS
+
+Le clavier remplit un tampon circulaire ; `shell_run` en consomme les caractères pour éditer une ligne de 128 caractères. Une fois la ligne validée, `shell_execute` transmet la commande. `console.c` duplique la sortie sur le VGA et la série COM1.
+
+```text
+keyboard IRQ1 -> tampon -> shell -> console -> VGA + COM1
+                              |
+                              +--> ps / meminfo
+                              +--> ls / cat -> fs/ramfs.c
+```
+
+Le RAMFS garde les entrées et les contenus dans la RAM. Les contenus sont alloués avec le heap ; `ls` énumère les entrées et `cat` retourne leur pointeur et leur taille. Le shell interactif est validé sur le variant texte. Sur le variant graphique, la démo framebuffer reste active et la console du shell est visible sur la série jusqu’à l’étape 4.
+
 ## Séparation texte/graphique
 
 Le variant graphique contient un tag d’en-tête framebuffer de type 5 demandant `1024x768x32`. Le variant texte ne contient pas ce tag : il déclare le support EGA avec le tag console de type 4. GRUB choisit alors le mode texte et fournit un tag d’information de type 8 avec `memory_model = 2` et l’adresse `0xB8000`.
@@ -103,4 +121,4 @@ Cette distinction est importante : dans GRUB, la présence d’un tag framebuffe
 
 ## Frontières futures
 
-Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs sont isolés dans leurs propres modules pour permettre ensuite un vrai allocateur virtuel par processus, un système de fichiers en RAM et un serveur graphique.
+Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs, le RAMFS et le shell sont isolés dans leurs propres modules pour permettre ensuite un vrai allocateur virtuel par processus, la persistance sur disque et un serveur graphique complet à l’étape 4.

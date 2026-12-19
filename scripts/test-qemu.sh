@@ -16,4 +16,6 @@ if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
 fi
 grep -F 'int3 returned' "$log"
 grep -F 'Scheduler: preemptive switch OK' "$log"
+grep -F 'RAMFS: self-test OK' "$log"
+grep -F 'lumos> ' "$log"
 grep -F "$expected" "$log"

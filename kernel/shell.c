@@ -1,0 +1,173 @@
+#include "shell.h"
+#include "console.h"
+#include "heap.h"
+#include "libc.h"
+#include "physical_memory.h"
+#include "scheduler.h"
+#include "../drivers/keyboard.h"
+#include "../drivers/timer.h"
+#include "../fs/ramfs.h"
+
+#define SHELL_LINE_MAX 128
+#define SHELL_PROMPT "lumos> "
+
+static char *skip_spaces(char *string) {
+    while (*string == ' ' || *string == '\t') {
+        ++string;
+    }
+    return string;
+}
+
+static void trim_trailing(char *string) {
+    size_t length = strlen(string);
+    while (length > 0 && (string[length - 1] == ' ' || string[length - 1] == '\t')) {
+        string[--length] = '\0';
+    }
+}
+
+static void print_help(void) {
+    console_puts(
+        "Commands:\n"
+        "  help           show this help\n"
+        "  clear          clear the screen\n"
+        "  echo <text>    print text\n"
+        "  ps             list kernel tasks\n"
+        "  meminfo        show memory information\n"
+        "  cat <file>     print a RAMFS file\n"
+        "  ls             list RAMFS files\n");
+}
+
+static void print_tasks(void) {
+    console_puts("ID  STATE   RUNS\n");
+    for (size_t index = 0; index < scheduler_task_count(); ++index) {
+        console_print_decimal(index);
+        console_puts("  ");
+        console_puts(scheduler_task_is_running(index) ? "RUNNING" : "READY");
+        console_putc(' ');
+        console_print_decimal(scheduler_task_runs(index));
+        console_putc('\n');
+    }
+}
+
+static void print_meminfo(void) {
+    uint64_t free_pages = physical_free_page_count();
+    console_puts("Physical address space: 4 GiB\n");
+    console_puts("Free pages: ");
+    console_print_decimal(free_pages);
+    console_putc('\n');
+    console_puts("Free bytes: ");
+    console_print_decimal(free_pages * PHYSICAL_PAGE_SIZE);
+    console_putc('\n');
+    console_puts("Heap slab pages: ");
+    console_print_decimal(heap_allocated_page_count());
+    console_putc('\n');
+    console_puts("Timer ticks: ");
+    console_print_decimal(timer_ticks());
+    console_putc('\n');
+}
+
+static void list_files(void) {
+    size_t count = ramfs_file_count();
+    if (count == 0) {
+        console_puts("(empty)\n");
+        return;
+    }
+    for (size_t index = 0; index < count; ++index) {
+        struct ramfs_file_info info;
+        if (ramfs_get_file(index, &info) != 0) {
+            continue;
+        }
+        console_puts(info.name);
+        console_putc(' ');
+        console_print_decimal(info.size);
+        console_puts(" bytes\n");
+    }
+}
+
+static void print_file(const char *path) {
+    struct ramfs_file_info info;
+    if (ramfs_read_file(path, &info) != 0) {
+        console_puts("cat: file not found\n");
+        return;
+    }
+    console_write(info.data, info.size);
+    if (info.size == 0 || info.data[info.size - 1] != '\n') {
+        console_putc('\n');
+    }
+}
+
+static void shell_execute(char *line) {
+    char *command = skip_spaces(line);
+    trim_trailing(command);
+    if (*command == '\0') {
+        return;
+    }
+    char *args = command;
+    while (*args != '\0' && *args != ' ' && *args != '\t') {
+        ++args;
+    }
+    if (*args != '\0') {
+        *args = '\0';
+        args = skip_spaces(args + 1);
+    } else {
+        args = command + strlen(command);
+    }
+    if (strcmp(command, "help") == 0) {
+        print_help();
+    } else if (strcmp(command, "clear") == 0) {
+        console_clear();
+    } else if (strcmp(command, "echo") == 0) {
+        console_puts(args);
+        console_putc('\n');
+    } else if (strcmp(command, "ps") == 0) {
+        print_tasks();
+    } else if (strcmp(command, "meminfo") == 0) {
+        print_meminfo();
+    } else if (strcmp(command, "cat") == 0) {
+        if (*args == '\0') {
+            console_puts("usage: cat <file>\n");
+        } else {
+            print_file(args);
+        }
+    } else if (strcmp(command, "ls") == 0) {
+        if (*args != '\0' && strcmp(args, "/") != 0) {
+            console_puts("ls: only the root directory is supported\n");
+        } else {
+            list_files();
+        }
+    } else {
+        console_puts("Unknown command: ");
+        console_puts(command);
+        console_puts("\nType 'help' for commands.\n");
+    }
+}
+
+void shell_run(void) {
+    char line[SHELL_LINE_MAX];
+    size_t length = 0;
+    console_puts("Lumos step 3: shell + RAMFS\n");
+    console_puts("Type 'help' for commands.\n");
+    console_puts(SHELL_PROMPT);
+    for (;;) {
+        int character = keyboard_getchar();
+        if (character < 0) {
+            __asm__ volatile("hlt");
+            continue;
+        }
+        if (character == '\n' || character == '\r') {
+            console_putc('\n');
+            line[length] = '\0';
+            shell_execute(line);
+            length = 0;
+            console_puts(SHELL_PROMPT);
+        } else if (character == '\b') {
+            if (length > 0) {
+                --length;
+                console_puts("\b \b");
+            }
+        } else if (character >= 32 && character <= 126 && length + 1 < SHELL_LINE_MAX) {
+            line[length++] = (char)character;
+            console_putc((char)character);
+        }
+    }
+}

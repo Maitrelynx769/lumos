@@ -1,6 +1,6 @@
 # Lumos
 
-Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 et 2 fournissent une ISO bootable avec GRUB Multiboot2, un noyau 64 bits, la gestion de la mémoire, quelques drivers et un multitâche préemptif simple.
+Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 3 fournissent une ISO bootable avec GRUB Multiboot2, un noyau 64 bits, la gestion de la mémoire, quelques drivers et un multitâche préemptif simple.
 
 ## Choix techniques
 
@@ -35,13 +35,21 @@ Le noyau a été validé dans QEMU. Il n’a pas été testé sur du matériel r
 - Scheduler round-robin préemptif avec trois contextes : le contexte de boot et deux tâches idle.
 - Echo des caractères clavier sur la sortie série.
 
+### Étape 3 — shell et RAMFS
+
+- Système de fichiers simple en RAM avec création, lecture, listage, remplacement et suppression internes.
+- Fichiers initiaux `hello.txt`, `readme.txt` et `motd.txt`, avec auto-test du RAMFS.
+- Console VGA et série, édition de ligne et prompt `lumos> `.
+- Commandes `help`, `clear`, `echo`, `ps`, `meminfo`, `cat` et `ls`.
+- Informations sur les tâches du scheduler et la mémoire physique.
+
 ## Arborescence
 
 ```text
-kernel/       entrée Multiboot2, pagination, allocateurs, heap, scheduler et noyau
+kernel/       entrée Multiboot2, allocateurs, scheduler, console, shell et noyau
 drivers/      GDT, IDT, PIC, PIT, clavier PS/2, VGA, framebuffer et port E/S
 docs/         architecture et concepts pédagogiques
-fs/           emplacement du système de fichiers des étapes suivantes
+fs/           système de fichiers en RAM (ramfs)
 ui/           emplacement du futur serveur graphique
 boot/         configurations GRUB pour les variants texte et graphique
 scripts/      création de l’ISO et tests QEMU
@@ -80,7 +88,7 @@ make test-keyboard
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap, le changement de contexte PIT, le framebuffer et le mode VGA. Le test clavier utilise le moniteur QEMU avec `sendkey a`, `sendkey b` et `sendkey ret`, puis vérifie l’echo `ab` sur la série.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le changement de contexte PIT, le framebuffer, le mode VGA et le prompt du shell. Le test clavier utilise le moniteur QEMU avec `sendkey` pour valider `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`.
 
 Sorties principales attendues dans la série :
 
@@ -88,11 +96,14 @@ Sorties principales attendues dans la série :
 Physical memory: self-test OK
 Paging: self-test OK
 Heap: self-test OK, slab pages=3
+RAMFS: self-test OK
 IDT: breakpoint int3 handled
 Interrupts: enabled, PIC masked, int3 returned
 Scheduler: preemptive switch OK, switches=3
 Framebuffer demo: OK
 Keyboard: ready
+Lumos step 3: shell + RAMFS
+lumos>
 ```
 
 ou, pour le variant texte :
@@ -108,22 +119,25 @@ VGA text mode: OK
 |---|---|---|
 | 1 | Noyau bootable, long mode, GDT, IDT, VGA et framebuffer | Implémenté et testé dans QEMU |
 | 2 | Mémoire physique/virtuelle, heap, PIT/PIC, PS/2 et multitâche préemptif | Implémenté et testé dans QEMU ; APIC restant à faire |
-| 3 | Shell, commandes et système de fichiers en RAM | Non implémenté |
+| 3 | Shell interactif, commandes et système de fichiers en RAM | Implémenté et testé dans QEMU |
 | 4 | Serveur graphique, fenêtres, souris et applications | Non implémenté |
 
-## Limites volontaires de l’étape 2
+## Limites volontaires des étapes 2 et 3
 
 - ISO BIOS x86_64 ; l’UEFI, le SMP et l’installation sur disque ne sont pas encore pris en charge.
 - L’allocateur physique et la map identité initiale ne couvrent que les adresses inférieures à 4 GiB.
 - Les grandes pages de 2 MiB existantes ne sont pas encore divisées en pages 4 Kio ; le mapping 4 Kio est testé sur une adresse libre.
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
-- Pas de shell, de système de fichiers, de fenêtres ou de souris encore.
+- Le RAMFS est à plat : pas de sous-répertoires, de permissions ou de persistance sur disque.
+- Le shell interactif est validé sur le variant texte ; le variant graphique expose le shell sur la série pendant que la démo framebuffer reste active.
+- Pas de fenêtres ou de souris encore.
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
 - [Concepts de l’étape 1](docs/step-01-boot.md)
 - [Concepts de l’étape 2](docs/step-02-foundations.md)
+- [Concepts de l’étape 3](docs/step-03-shell.md)
 - [Spécification Multiboot2](https://www.gnu.org/software/grub/manual/multiboot2/multiboot.html)
 - [Manual GRUB](https://www.gnu.org/software/grub/manual/grub/grub.html)

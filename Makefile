@@ -11,6 +11,9 @@ C_SOURCES := \
 	kernel/paging.c \
 	kernel/heap.c \
 	kernel/scheduler.c \
+	kernel/console.c \
+	kernel/shell.c \
+	fs/ramfs.c \
 	drivers/serial.c \
 	drivers/vga.c \
 	drivers/gdt.c \

@@ -4,6 +4,8 @@
 #include "paging.h"
 #include "heap.h"
 #include "scheduler.h"
+#include "shell.h"
+#include "../fs/ramfs.h"
 #include "../drivers/framebuffer.h"
 #include "../drivers/gdt.h"
 #include "../drivers/idt.h"
@@ -39,9 +41,9 @@ static int wait_for_scheduler(void) {
 void kmain(uint32_t magic, uint32_t information) {
     serial_init();
     vga_init();
-    serial_puts("LUMOS boot: step 2\n");
+    serial_puts("LUMOS boot: step 3\n");
     vga_set_color(0x0F, 0x01);
-    vga_puts("LUMOS / ETAPE 2\n");
+    vga_puts("LUMOS / ETAPE 3\n");
     vga_puts("Long mode 64 bits / Multiboot2\n");
 
     if (magic != MULTIBOOT2_BOOTLOADER_MAGIC) {
@@ -89,6 +91,16 @@ void kmain(uint32_t magic, uint32_t information) {
     serial_puts("Heap: self-test OK, slab pages=");
     serial_print_decimal(heap_allocated_page_count());
     serial_putc('\n');
+
+    if (ramfs_init() != 0) {
+        serial_puts("RAMFS: initialization failed\n");
+        halt_cpu();
+    }
+    if (ramfs_self_test() != 0) {
+        serial_puts("RAMFS: self-test failed\n");
+        halt_cpu();
+    }
+    serial_puts("RAMFS: self-test OK\n");
 
     scheduler_init();
     if (scheduler_create_task(idle_task) < 0 || scheduler_create_task(idle_task) < 0) {
@@ -149,20 +161,8 @@ void kmain(uint32_t magic, uint32_t information) {
     vga_puts("VGA text mode: OK\n");
 #endif
 
-    vga_puts("Lumos step 2 is running.\n");
-    serial_puts("Lumos step 2 is running.\n");
+    vga_puts("Lumos step 3 is running.\n");
+    serial_puts("Lumos step 3 is running.\n");
     serial_puts("Keyboard: ready\n");
-    for (;;) {
-        int character = keyboard_getchar();
-        if (character >= 0) {
-            if (character == '\n') {
-                serial_puts("\n");
-            } else if (character == '\b') {
-                serial_puts("\b \b");
-            } else {
-                serial_putc((char)character);
-            }
-        }
-        __asm__ volatile("hlt");
-    }
+    shell_run();
 }

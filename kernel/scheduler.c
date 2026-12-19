@@ -83,6 +83,17 @@ void scheduler_handle_interrupt(struct interrupt_frame *frame) {
     __asm__ volatile("" : : : "memory");
 }
 
+size_t scheduler_task_count(void) {
+    return task_count;
+}
+
+int scheduler_task_is_running(size_t index) {
+    if (index >= task_count) {
+        return 0;
+    }
+    return tasks[index].state == TASK_RUNNING;
+}
+
 uint64_t scheduler_task_runs(size_t index) {
     if (index >= task_count) {
         return 0;
