@@ -1,9 +1,15 @@
 #include <stdint.h>
 #include "multiboot2.h"
+#include "physical_memory.h"
+#include "paging.h"
+#include "heap.h"
+#include "scheduler.h"
 #include "../drivers/framebuffer.h"
 #include "../drivers/gdt.h"
 #include "../drivers/idt.h"
 #include "../drivers/pic.h"
+#include "../drivers/timer.h"
+#include "../drivers/keyboard.h"
 #include "../drivers/serial.h"
 #include "../drivers/vga.h"
 
@@ -13,12 +19,29 @@ static void halt_cpu(void) {
     }
 }
 
+static void idle_task(void) {
+    for (;;) {
+        __asm__ volatile("pause");
+    }
+}
+
+static int wait_for_scheduler(void) {
+    uint64_t start = timer_ticks();
+    while (timer_ticks() - start < 300) {
+        if (scheduler_task_runs(1) > 0 && scheduler_task_runs(2) > 0 && scheduler_switches() > 2) {
+            return 0;
+        }
+        __asm__ volatile("hlt");
+    }
+    return -1;
+}
+
 void kmain(uint32_t magic, uint32_t information) {
     serial_init();
     vga_init();
-    serial_puts("LUMOS boot: step 1\n");
+    serial_puts("LUMOS boot: step 2\n");
     vga_set_color(0x0F, 0x01);
-    vga_puts("LUMOS / ETAPE 1\n");
+    vga_puts("LUMOS / ETAPE 2\n");
     vga_puts("Long mode 64 bits / Multiboot2\n");
 
     if (magic != MULTIBOOT2_BOOTLOADER_MAGIC) {
@@ -34,9 +57,62 @@ void kmain(uint32_t magic, uint32_t information) {
     idt_init();
     serial_puts("IDT: 256 gates installed\n");
     serial_puts("Paging: 4-level identity map, first 4 GiB\n");
+
+    int memory_status = physical_memory_init(information);
+    serial_puts("Physical memory: init status=");
+    serial_print_decimal((uint64_t)memory_status);
+    serial_puts(", free pages=");
+    serial_print_decimal(physical_free_page_count());
+    serial_putc('\n');
+    if (memory_status != 0) {
+        serial_puts("Physical memory: initialization failed\n");
+        halt_cpu();
+    }
+    if (physical_memory_self_test() != 0) {
+        serial_puts("Physical memory: self-test failed\n");
+        halt_cpu();
+    }
+    serial_puts("Physical memory: self-test OK\n");
+
+    paging_init();
+    if (paging_self_test() != 0) {
+        serial_puts("Paging: self-test failed\n");
+        halt_cpu();
+    }
+    serial_puts("Paging: self-test OK\n");
+
+    heap_init();
+    if (heap_self_test() != 0) {
+        serial_puts("Heap: self-test failed\n");
+        halt_cpu();
+    }
+    serial_puts("Heap: self-test OK, slab pages=");
+    serial_print_decimal(heap_allocated_page_count());
+    serial_putc('\n');
+
+    scheduler_init();
+    if (scheduler_create_task(idle_task) < 0 || scheduler_create_task(idle_task) < 0) {
+        serial_puts("Scheduler: task creation failed\n");
+        halt_cpu();
+    }
+    keyboard_init();
+    if (timer_init(100) != 0) {
+        serial_puts("Timer: initialization failed\n");
+        halt_cpu();
+    }
+    serial_puts("Scheduler: two tasks created, PIT at 100 Hz\n");
+
     __asm__ volatile("sti");
     __asm__ volatile("int3");
     serial_puts("Interrupts: enabled, PIC masked, int3 returned\n");
+
+    if (wait_for_scheduler() != 0) {
+        serial_puts("Scheduler: preemptive switch failed\n");
+        halt_cpu();
+    }
+    serial_puts("Scheduler: preemptive switch OK, switches=");
+    serial_print_decimal(scheduler_switches());
+    serial_putc('\n');
 
 #ifndef LUMOS_TEXT_MODE
     struct framebuffer_info framebuffer;
@@ -73,9 +149,20 @@ void kmain(uint32_t magic, uint32_t information) {
     vga_puts("VGA text mode: OK\n");
 #endif
 
-    vga_puts("Lumos step 1 is running.\n");
-    serial_puts("Lumos step 1 is running.\n");
+    vga_puts("Lumos step 2 is running.\n");
+    serial_puts("Lumos step 2 is running.\n");
+    serial_puts("Keyboard: ready\n");
     for (;;) {
+        int character = keyboard_getchar();
+        if (character >= 0) {
+            if (character == '\n') {
+                serial_puts("\n");
+            } else if (character == '\b') {
+                serial_puts("\b \b");
+            } else {
+                serial_putc((char)character);
+            }
+        }
         __asm__ volatile("hlt");
     }
 }

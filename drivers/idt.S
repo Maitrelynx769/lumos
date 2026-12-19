@@ -105,6 +105,12 @@ isr_common:
     and rsp, -16
     call isr_handler
     mov rsp, rbx
+    mov rax, qword ptr [rip + scheduler_resume_frame]
+    test rax, rax
+    jz .Lrestore_context
+    mov rsp, rax
+    mov qword ptr [rip + scheduler_resume_frame], 0
+.Lrestore_context:
     pop r15
     pop r14
     pop r13

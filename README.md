@@ -1,32 +1,45 @@
 # Lumos
 
-Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. La première étape fournit une ISO bootable avec GRUB Multiboot2, un noyau 64 bits, une GDT, une IDT, des interruptions CPU et deux sorties vidéo : VGA texte et framebuffer RGB.
+Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 et 2 fournissent une ISO bootable avec GRUB Multiboot2, un noyau 64 bits, la gestion de la mémoire, quelques drivers et un multitâche préemptif simple.
 
 ## Choix techniques
 
 - **C11 freestanding + assembleur GNU + GNU ld** : le C reste lisible pour les drivers, tandis que l’assembleur traite les transitions CPU qui ne doivent pas être cachées par un compilateur. Aucune bibliothèque standard n’est liée.
-- **GRUB Multiboot2** : le header permet de demander explicitement un mode graphique ou le support EGA texte. Le test a montré que le handoff BIOS du protocol Limine natif initialise un framebuffer VBE ; Multiboot2 donne ici un contrôle plus direct des deux modes.
-- **Pagination 4 niveaux** : l’étape 1 installe une table identité sur les 4 premiers GiB avec des pages de 2 MiB. C’est volontairement simple ; l’allocateur et le paging avancé arrivent à l’étape 2.
+- **GRUB Multiboot2** : le header demande explicitement un mode graphique ou le support EGA texte. Le test a montré que le handoff BIOS du protocole Limine natif initialise un framebuffer VBE ; Multiboot2 donne ici un contrôle plus direct des deux modes.
+- **Pagination 4 niveaux** : l’étape 1 installe une table identité sur les 4 premiers GiB avec des pages de 2 MiB. L’étape 2 ajoute un allocateur physique, des mappings 4 Kio et des auto-tests.
 
-Le noyau a été validé dans QEMU. Il n’a pas été testé sur du matériel réel.
+Le noyau a été validé dans QEMU. Il n’a pas été testé sur du matériel réel et l’ISO n’est pas encore une installation bare-metal prête pour une tour sans système d’exploitation.
 
-## Fonctionnalités de l’étape 1
+## Fonctionnalités
+
+### Étape 1 — noyau bootable
 
 - Header Multiboot2 validé avec `grub-file`.
 - Entrée 32 bits de GRUB, construction des tables de pagination et passage en long mode 64 bits.
 - GDT avec sélecteurs de code et de données noyau.
 - IDT de 256 portes, stubs assembleur, sauvegarde du contexte et retour par `iretq`.
-- PIC remappé en `0x20`/`0x28`, toutes les IRQ masquées initialement.
+- PIC remappé en `0x20`/`0x28`.
 - Auto-test d’interruption logicielle `int3`.
 - VGA texte 80×25 à `0xB8000`.
 - Framebuffer RGB 32 bits avec primitives de dessin et un petit demo.
 - Sortie série COM1 pour diagnostiquer QEMU sans affichage graphique.
 
+### Étape 2 — fondations du noyau
+
+- Carte mémoire Multiboot2 et allocateur de pages physiques par bitmap, limité aux 4 premiers GiB.
+- Réservation du bas de mémoire, du noyau et des pages contenant les informations Multiboot2.
+- Mapping et demapping de pages 4 Kio avec `invlpg`, plus un auto-test de paging.
+- Heap à slabs avec des classes de 16 à 2048 octets et auto-test d’allocation/réutilisation.
+- PIT canal 0 à 100 Hz et IRQ0 via le PIC 8259.
+- Clavier PS/2, scancode set 1, tampon circulaire et lecture non bloquante.
+- Scheduler round-robin préemptif avec trois contextes : le contexte de boot et deux tâches idle.
+- Echo des caractères clavier sur la sortie série.
+
 ## Arborescence
 
 ```text
-kernel/       entrée Multiboot2, pagination, lien ELF, parser et noyau
- drivers/      GDT, IDT, PIC, VGA, framebuffer et port E/S
+kernel/       entrée Multiboot2, pagination, allocateurs, heap, scheduler et noyau
+drivers/      GDT, IDT, PIC, PIT, clavier PS/2, VGA, framebuffer et port E/S
 docs/         architecture et concepts pédagogiques
 fs/           emplacement du système de fichiers des étapes suivantes
 ui/           emplacement du futur serveur graphique
@@ -40,7 +53,7 @@ Makefile      compilation, ISO, exécution et tests
 Sur Debian/Ubuntu :
 
 ```sh
-sudo apt install build-essential grub-pc-bin grub-common xorriso mtools qemu-system-x86
+sudo apt install build-essential grub-pc-bin grub-common xorriso mtools qemu-system-x86 python3
 make
 make run
 ```
@@ -57,24 +70,29 @@ Le variant VGA texte est disponible séparément :
 make run-text
 ```
 
-Les tests bootent les deux ISO et vérifient la série, l’auto-test `int3` et la fin de l’initialisation :
+Les artefacts sont écrits dans `build/`, qui est ignoré par Git. Les deux configurations sont `boot/grub.cfg` et `boot/grub-text.cfg`.
+
+## Tests
 
 ```sh
 make test
+make test-keyboard
 make clean
 ```
 
-Les artefacts sont écrits dans `build/`, qui est ignoré par Git. Les deux configurations sont `boot/grub.cfg` et `boot/grub-text.cfg`.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap, le changement de contexte PIT, le framebuffer et le mode VGA. Le test clavier utilise le moniteur QEMU avec `sendkey a`, `sendkey b` et `sendkey ret`, puis vérifie l’echo `ab` sur la série.
 
-Sorties attendues dans la série :
+Sorties principales attendues dans la série :
 
 ```text
-Multiboot2: boot information received
-GDT: kernel code/data selectors installed
-IDT: 256 gates installed
+Physical memory: self-test OK
+Paging: self-test OK
+Heap: self-test OK, slab pages=3
 IDT: breakpoint int3 handled
 Interrupts: enabled, PIC masked, int3 returned
+Scheduler: preemptive switch OK, switches=3
 Framebuffer demo: OK
+Keyboard: ready
 ```
 
 ou, pour le variant texte :
@@ -89,21 +107,23 @@ VGA text mode: OK
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | Noyau bootable, long mode, GDT, IDT, VGA et framebuffer | Implémenté et testé dans QEMU |
-| 2 | Allocateur physique/virtuel, heap, PIT/APIC, PS/2 et multitâche préemptif | Non implémenté |
+| 2 | Mémoire physique/virtuelle, heap, PIT/PIC, PS/2 et multitâche préemptif | Implémenté et testé dans QEMU ; APIC restant à faire |
 | 3 | Shell, commandes et système de fichiers en RAM | Non implémenté |
 | 4 | Serveur graphique, fenêtres, souris et applications | Non implémenté |
 
-## Limites volontaires de l’étape 1
+## Limites volontaires de l’étape 2
 
-- ISO BIOS x86_64 ; l’UEFI et le SMP ne sont pas encore pris en charge.
-- Les modes texte et graphique sont validés par deux ISO distinctes ; il n’y a pas encore de commutation dynamique à chaud entre les deux.
-- Seules les adresses inférieures à 4 GiB sont identity-mappées. Un framebuffer au-dessus de 4 GiB nécessite le travail de pagination de l’étape 2.
-- Les IRQ matérielles sont masquées ; seul le chemin d’exception et le test `int3` sont exercés.
-- Pas d’allocateur, de clavier, de shell, de système de fichiers, de fenêtres ou de multitâche encore.
+- ISO BIOS x86_64 ; l’UEFI, le SMP et l’installation sur disque ne sont pas encore pris en charge.
+- L’allocateur physique et la map identité initiale ne couvrent que les adresses inférieures à 4 GiB.
+- Les grandes pages de 2 MiB existantes ne sont pas encore divisées en pages 4 Kio ; le mapping 4 Kio est testé sur une adresse libre.
+- Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
+- Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
+- Pas de shell, de système de fichiers, de fenêtres ou de souris encore.
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
 - [Concepts de l’étape 1](docs/step-01-boot.md)
+- [Concepts de l’étape 2](docs/step-02-foundations.md)
 - [Spécification Multiboot2](https://www.gnu.org/software/grub/manual/multiboot2/multiboot.html)
 - [Manual GRUB](https://www.gnu.org/software/grub/manual/grub/grub.html)

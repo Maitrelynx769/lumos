@@ -2,6 +2,9 @@
 #include "gdt.h"
 #include "pic.h"
 #include "serial.h"
+#include "timer.h"
+#include "keyboard.h"
+#include "../kernel/scheduler.h"
 #include "../kernel/libc.h"
 
 struct idt_entry {
@@ -48,6 +51,17 @@ void idt_init(void) {
 void isr_handler(struct interrupt_frame *frame) {
     if (frame->vector == 3) {
         serial_puts("IDT: breakpoint int3 handled\n");
+        return;
+    }
+    if (frame->vector == 32) {
+        timer_tick();
+        pic_send_eoi(0);
+        scheduler_handle_interrupt(frame);
+        return;
+    }
+    if (frame->vector == 33) {
+        keyboard_handle_interrupt();
+        pic_send_eoi(1);
         return;
     }
     if (frame->vector >= 32 && frame->vector < 48) {

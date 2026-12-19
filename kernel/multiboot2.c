@@ -59,3 +59,47 @@ int multiboot2_find_framebuffer(uint32_t information, struct framebuffer_info *o
     }
     return 0;
 }
+
+int multiboot2_read_memory_map(uint32_t information, struct multiboot2_mmap_entry *entries, uint32_t max_entries) {
+    if (information == 0 || entries == 0 || max_entries == 0) {
+        return -1;
+    }
+    const uint8_t *base = (const uint8_t *)(uintptr_t)information;
+    uint32_t total_size = read_u32(base);
+    if (total_size < 8) {
+        return -1;
+    }
+    const uint8_t *cursor = base + 8;
+    const uint8_t *end = base + total_size;
+    uint32_t total = 0;
+    while (cursor + 8 <= end) {
+        uint32_t type = read_u32(cursor);
+        uint32_t size = read_u32(cursor + 4);
+        if (type == 0) {
+            break;
+        }
+        if (size < 8 || cursor + size > end) {
+            return -1;
+        }
+        if (type == MULTIBOOT2_TAG_MMAP) {
+            if (size < 16) {
+                return -1;
+            }
+            uint32_t entry_size = read_u32(cursor + 8);
+            if (entry_size < 24) {
+                return -1;
+            }
+            for (uint32_t offset = 16; offset + 24 <= size; offset += entry_size) {
+                if (total >= max_entries) {
+                    return -1;
+                }
+                entries[total].base = read_u64(cursor + offset);
+                entries[total].length = read_u64(cursor + offset + 8);
+                entries[total].type = read_u32(cursor + offset + 16);
+                ++total;
+            }
+        }
+        cursor += (size + 7) & ~7U;
+    }
+    return (int)total;
+}

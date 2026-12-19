@@ -19,33 +19,42 @@ kernel/entry.S (32 bits)
 kernel/main.c (64 bits)
   - validation du magic Multiboot2
   - GDT noyau et IDT
-  - PIC remappé et masqué
-  - auto-test int3
+  - PIC remappé
+  - allocateur physique et auto-test
+  - mappings 4 Kio et auto-test
+  - heap à slabs et auto-test
+  - scheduler, PIT 100 Hz et clavier PS/2
       |
       +----> drivers/vga.c         mode texte 80x25
       +----> drivers/framebuffer.c mode RGB 32 bits
       +----> drivers/serial.c      diagnostic COM1
 ```
 
-Le noyau est lié à `1 MiB`. La pagination identité permet au code, aux données, au VGA et au framebuffer QEMU d’utiliser leurs adresses physiques directement. Cette simplification sera remplacée progressivement par un vrai allocateur virtuel à l’étape 2.
+Le noyau est lié à `1 MiB`. La pagination identité permet au code, aux données, au VGA et au framebuffer QEMU d’utiliser leurs adresses physiques directement. L’étape 2 ajoute des mappings 4 Kio sans supprimer cette map initiale.
 
 ## Responsabilités des dossiers
 
 | Chemin | Responsabilité |
 |---|---|
 | `kernel/entry.S` | Header Multiboot2, transition 32/64 bits et tables initiales |
-| `kernel/linker.ld` | Layout ELF à `1 MiB` |
-| `kernel/multiboot2.c` | Lecture bornée des tags d’information et du framebuffer |
+| `kernel/linker.ld` | Layout ELF à `1 MiB` et bornes du noyau |
+| `kernel/multiboot2.c` | Lecture bornée des tags d’information, du framebuffer et de la carte mémoire |
+| `kernel/physical_memory.c` | Bitmap des pages physiques et réservations |
+| `kernel/paging.c` | Mapping 4 Kio, demapping et invalidation TLB |
+| `kernel/heap.c` | Allocation par slabs et classes de taille |
+| `kernel/scheduler.c` | Tâches, frames de contexte et round-robin |
 | `kernel/main.c` | Ordre d’initialisation et auto-tests |
 | `drivers/gdt.*` | Descripteur GDT et rechargement des segments |
 | `drivers/idt.*` | Portes d’interruption, stubs et handler C |
-| `drivers/pic.*` | Remappage et EOI du PIC 8259 |
+| `drivers/pic.*` | Masques, remappage et EOI du PIC 8259 |
+| `drivers/timer.c` | PIT canal 0 et compteur de ticks |
+| `drivers/keyboard.c` | Scancode set 1 et tampon de caractères |
 | `drivers/vga.c` | Tampon texte VGA 80×25 |
 | `drivers/framebuffer.c` | Pixels, rectangles, glyphes et demo |
 | `drivers/serial.c` | Sortie COM1 pour les tests headless |
 | `fs/`, `ui/` | Frontières prévues pour les étapes 3 et 4 |
 
-## Pagination initiale
+## Pagination initiale et pagination 4 Kio
 
 ```text
 CR3
@@ -59,7 +68,9 @@ PML4[0] -----------> PDPT
                        +--> PDPT[3] --> PD3 --> 512 pages de 2 MiB
 ```
 
-Chaque entrée de page a les bits `PRESENT`, `RW` et `PS`. Les 2048 entrées couvrent `0x00000000–0xFFFFFFFF`. Le code active PAE, puis `EFER.LME`, puis `CR0.PG`, et termine par un far jump vers le sélecteur de code 64 bits.
+Chaque entrée de page initiale a les bits `PRESENT`, `RW` et `PS`. Les 2048 entrées couvrent `0x00000000–0xFFFFFFFF`. Le code active PAE, puis `EFER.LME`, puis `CR0.PG`, et termine par un far jump vers le sélecteur de code 64 bits.
+
+`kernel/paging.c` utilise les quatre niveaux jusqu’à une table de pages 4 Kio pour les adresses qui ne sont pas déjà couvertes par une grande page. Un mapping appelle `invlpg` après modification. Les grandes pages existantes ne sont pas encore divisées ; cette limite est documentée dans [les concepts de l’étape 2](step-02-foundations.md).
 
 Exemples d’adresses dans QEMU :
 
@@ -71,6 +82,19 @@ Exemples d’adresses dans QEMU :
 
 L’adresse du framebuffer est lue dans le tag Multiboot2 ; elle n’est pas codée en dur dans le driver.
 
+## Interruptions et changement de contexte
+
+Le PIC est remappé pour éviter les collisions avec les exceptions CPU :
+
+```text
+IRQ 0–7  -> vecteurs 32–39 (0x20–0x27)
+IRQ 8–15 -> vecteurs 40–47 (0x28–0x2F)
+```
+
+Les masques sont initialement à `0xFF`, puis le PIT et le clavier démasquent leurs IRQ. Le stub assembleur sauvegarde les registres et appelle `isr_handler`. Pour IRQ0, le handler incrémente le timer, envoie l’EOI et appelle le scheduler.
+
+Le scheduler sauvegarde le frame complet de la tâche interrompue, choisit la suivante et copie son frame sur sa pile. `scheduler_resume_frame` indique à l’assembleur quelle pile restaurer avant les `pop` et le `iretq`. Le format exact, y compris `rsp` et `ss`, est expliqué dans [les concepts de l’étape 2](step-02-foundations.md).
+
 ## Séparation texte/graphique
 
 Le variant graphique contient un tag d’en-tête framebuffer de type 5 demandant `1024x768x32`. Le variant texte ne contient pas ce tag : il déclare le support EGA avec le tag console de type 4. GRUB choisit alors le mode texte et fournit un tag d’information de type 8 avec `memory_model = 2` et l’adresse `0xB8000`.
@@ -79,4 +103,4 @@ Cette distinction est importante : dans GRUB, la présence d’un tag framebuffe
 
 ## Frontières futures
 
-Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. De la même façon, les stubs IDT passent un `struct interrupt_frame` au handler C ; le scheduler de l’étape 2 pourra réutiliser cette sauvegarde pour les changements de contexte.
+Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs sont isolés dans leurs propres modules pour permettre ensuite un vrai allocateur virtuel par processus, un système de fichiers en RAM et un serveur graphique.

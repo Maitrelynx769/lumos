@@ -123,6 +123,7 @@ early_gdt_descriptor:
 .section .bss.page_tables,"aw",@nobits
 .balign 4096
 page_tables:
+.globl pml4
 pml4:
     .skip 4096
 pdpt:

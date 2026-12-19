@@ -5,6 +5,7 @@ ENTRY(_start)
 SECTIONS
 {
     . = 1M;
+    kernel_start = .;
 
     .multiboot : {
         KEEP(*(.multiboot))
@@ -29,6 +30,8 @@ SECTIONS
         *(.bss .bss.*)
         *(COMMON)
     }
+
+    kernel_end = .;
 
     /DISCARD/ : {
         *(.eh_frame*)

@@ -1,5 +1,7 @@
 # Étape 1 — concepts du noyau bootable
 
+> Ce document décrit l’état validé de l’étape 1. L’étape 2 ajoute les allocateurs, le PIT/PIC, le clavier et le scheduler ; voir [les concepts de l’étape 2](step-02-foundations.md).
+
 ## 1. Du mode protégé de GRUB au long mode
 
 GRUB entre dans le noyau en mode protégé 32 bits. Le but de `kernel/entry.S` est de construire un environnement 64 bits sans dépendre des tables de GRUB.

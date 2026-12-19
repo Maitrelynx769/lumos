@@ -23,6 +23,7 @@ jobs:
             grub-common \
             xorriso \
             mtools \
-            qemu-system-x86
+            qemu-system-x86 \
+            python3
       - name: Build and test
         run: make test

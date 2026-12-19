@@ -7,11 +7,17 @@ C_SOURCES := \
 	kernel/main.c \
 	kernel/libc.c \
 	kernel/multiboot2.c \
+	kernel/physical_memory.c \
+	kernel/paging.c \
+	kernel/heap.c \
+	kernel/scheduler.c \
 	drivers/serial.c \
 	drivers/vga.c \
 	drivers/gdt.c \
 	drivers/idt.c \
 	drivers/pic.c \
+	drivers/timer.c \
+	drivers/keyboard.c \
 	drivers/framebuffer.c
 ASM_SOURCES := kernel/entry.S drivers/gdt.S drivers/idt.S
 C_OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(C_SOURCES))
@@ -26,7 +32,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso run run-headless run-text test clean
+.PHONY: all kernel text-kernel iso run run-headless run-text test test-keyboard clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -75,9 +81,12 @@ run-headless: $(BUILD_DIR)/lumos.iso
 run-text: $(BUILD_DIR)/lumos-text.iso
 	$(QEMU) -cdrom $(BUILD_DIR)/lumos-text.iso -m 128M -serial stdio -no-reboot
 
-test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso
+test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'Framebuffer demo: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
+
+test-keyboard: $(BUILD_DIR)/lumos.iso
+	QEMU='$(QEMU)' python3 scripts/test-keyboard.py $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-keyboard.log
 
 clean:
 	rm -rf $(BUILD_DIR)

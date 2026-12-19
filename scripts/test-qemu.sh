@@ -15,4 +15,5 @@ if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
     exit "$status"
 fi
 grep -F 'int3 returned' "$log"
+grep -F 'Scheduler: preemptive switch OK' "$log"
 grep -F "$expected" "$log"
