@@ -1,0 +1,81 @@
+#include <stdint.h>
+#include "multiboot2.h"
+#include "../drivers/framebuffer.h"
+#include "../drivers/gdt.h"
+#include "../drivers/idt.h"
+#include "../drivers/pic.h"
+#include "../drivers/serial.h"
+#include "../drivers/vga.h"
+
+static void halt_cpu(void) {
+    for (;;) {
+        __asm__ volatile("cli; hlt");
+    }
+}
+
+void kmain(uint32_t magic, uint32_t information) {
+    serial_init();
+    vga_init();
+    serial_puts("LUMOS boot: step 1\n");
+    vga_set_color(0x0F, 0x01);
+    vga_puts("LUMOS / ETAPE 1\n");
+    vga_puts("Long mode 64 bits / Multiboot2\n");
+
+    if (magic != MULTIBOOT2_BOOTLOADER_MAGIC) {
+        serial_puts("Invalid Multiboot2 boot magic\n");
+        halt_cpu();
+    }
+    serial_puts("Multiboot2: boot information received\n");
+    vga_puts("Initialisation VGA texte...\n");
+
+    gdt_init();
+    serial_puts("GDT: kernel code/data selectors installed\n");
+    pic_init();
+    idt_init();
+    serial_puts("IDT: 256 gates installed\n");
+    serial_puts("Paging: 4-level identity map, first 4 GiB\n");
+    __asm__ volatile("sti");
+    __asm__ volatile("int3");
+    serial_puts("Interrupts: enabled, PIC masked, int3 returned\n");
+
+#ifndef LUMOS_TEXT_MODE
+    struct framebuffer_info framebuffer;
+    int framebuffer_status = multiboot2_find_framebuffer(information, &framebuffer);
+    if (framebuffer_status == 1) {
+        serial_puts("Framebuffer: ");
+        serial_print_decimal(framebuffer.width);
+        serial_putc('x');
+        serial_print_decimal(framebuffer.height);
+        serial_putc('x');
+        serial_print_decimal(framebuffer.bpp);
+        serial_putc('\n');
+        if (framebuffer_init(&framebuffer) == 0) {
+            framebuffer_demo();
+            serial_puts("Framebuffer demo: OK\n");
+            vga_puts("Framebuffer RGB 32: OK\n");
+        } else {
+            serial_puts("Framebuffer format unsupported\n");
+            vga_puts("Framebuffer format unsupported\n");
+        }
+    } else {
+        serial_puts("Framebuffer response missing\n");
+        vga_puts("Framebuffer response missing\n");
+    }
+#else
+    struct framebuffer_info framebuffer;
+    int framebuffer_status = multiboot2_find_framebuffer(information, &framebuffer);
+    if (framebuffer_status != 1 || framebuffer.memory_model != MULTIBOOT2_FRAMEBUFFER_EGA_TEXT) {
+        serial_puts("Expected an EGA text video tag\n");
+        halt_cpu();
+    }
+    serial_puts("Video: EGA text at 0xB8000\n");
+    serial_puts("VGA text mode: OK\n");
+    vga_puts("VGA text mode: OK\n");
+#endif
+
+    vga_puts("Lumos step 1 is running.\n");
+    serial_puts("Lumos step 1 is running.\n");
+    for (;;) {
+        __asm__ volatile("hlt");
+    }
+}

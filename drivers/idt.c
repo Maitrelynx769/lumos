@@ -1,0 +1,65 @@
+#include "idt.h"
+#include "gdt.h"
+#include "pic.h"
+#include "serial.h"
+#include "../kernel/libc.h"
+
+struct idt_entry {
+    uint16_t offset_low;
+    uint16_t selector;
+    uint8_t ist;
+    uint8_t type_attributes;
+    uint16_t offset_middle;
+    uint32_t offset_high;
+    uint32_t reserved;
+} __attribute__((packed));
+
+struct idt_descriptor {
+    uint16_t limit;
+    uint64_t base;
+} __attribute__((packed));
+
+extern void (*isr_stub_table[256])(void);
+
+static struct idt_entry entries[256] __attribute__((aligned(16)));
+static struct idt_descriptor descriptor;
+
+static void set_gate(size_t vector, void (*handler)(void)) {
+    uint64_t address = (uint64_t)(uintptr_t)handler;
+    entries[vector].offset_low = (uint16_t)(address & 0xFFFF);
+    entries[vector].selector = GDT_KERNEL_CODE_SELECTOR;
+    entries[vector].ist = 0;
+    entries[vector].type_attributes = 0x8E;
+    entries[vector].offset_middle = (uint16_t)((address >> 16) & 0xFFFF);
+    entries[vector].offset_high = (uint32_t)(address >> 32);
+    entries[vector].reserved = 0;
+}
+
+void idt_init(void) {
+    memset(entries, 0, sizeof(entries));
+    for (size_t vector = 0; vector < 256; ++vector) {
+        set_gate(vector, isr_stub_table[vector]);
+    }
+    descriptor.limit = (uint16_t)(sizeof(entries) - 1);
+    descriptor.base = (uint64_t)(uintptr_t)&entries;
+    __asm__ volatile("lidt %0" : : "m"(descriptor) : "memory");
+}
+
+void isr_handler(struct interrupt_frame *frame) {
+    if (frame->vector == 3) {
+        serial_puts("IDT: breakpoint int3 handled\n");
+        return;
+    }
+    if (frame->vector >= 32 && frame->vector < 48) {
+        pic_send_eoi((uint8_t)(frame->vector - 32));
+        return;
+    }
+    serial_puts("Fatal CPU exception vector=");
+    serial_print_decimal(frame->vector);
+    serial_puts(" error=");
+    serial_print_hexadecimal(frame->error_code);
+    serial_puts("\n");
+    for (;;) {
+        __asm__ volatile("cli; hlt");
+    }
+}
