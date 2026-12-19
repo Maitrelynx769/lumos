@@ -27,3 +27,11 @@ jobs:
             python3
       - name: Build and test
         run: make test
+      - name: Upload ISO images
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumos-iso
+          path: |
+            build/lumos.iso
+            build/lumos-text.iso
+          if-no-files-found: error
