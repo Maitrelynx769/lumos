@@ -113,6 +113,14 @@ qemu-system-x86_64 -cdrom build/lumos-text.iso \
 
 Dans le shell, `format confirm` initialise cette image, puis `write hello.txt texte` conserve le fichier sur l’image. **Ne remplacez pas l’image par un disque physique : le formatage efface sa table DiskFS.** Voir [l’étape 5](docs/step-05-persistence.md).
 
+Pour produire aussi l’image destinée à une clé USB de test live :
+
+```sh
+make usb
+```
+
+Cela crée `build/lumos-usb.img` sans écrire sur aucun périphérique. Voir [la procédure de test live BIOS](docs/live-usb-bios.md).
+
 Les artefacts sont écrits dans `build/`, qui est ignoré par Git. Les deux configurations sont `boot/grub.cfg` et `boot/grub-text.cfg`.
 
 ## Tests
@@ -122,10 +130,11 @@ make test
 make test-keyboard
 make test-persistence
 make test-ahci
+make test-usb
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU.
 
 Sorties principales attendues dans la série :
 
@@ -185,5 +194,6 @@ VGA text mode: OK
 - [Concepts de l’étape 4](docs/step-04-graphical.md)
 - [Concepts de l’étape 5 et persistance ATA](docs/step-05-persistence.md)
 - [Chemin BIOS Legacy et SATA/AHCI](docs/step-06-bios-ahci.md)
+- [Procédure de test live USB/CD sur tour BIOS](docs/live-usb-bios.md)
 - [Spécification Multiboot2](https://www.gnu.org/software/grub/manual/multiboot2/multiboot.html)
 - [Manual GRUB](https://www.gnu.org/software/grub/manual/grub/grub.html)

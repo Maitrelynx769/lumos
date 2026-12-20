@@ -35,3 +35,9 @@ jobs:
             build/lumos.iso
             build/lumos-text.iso
           if-no-files-found: error
+      - name: Upload USB image
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumos-usb
+          path: build/lumos-usb.img
+          if-no-files-found: error

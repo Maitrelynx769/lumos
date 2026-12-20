@@ -106,7 +106,7 @@ AHCI disk persistence across reboot: OK
 5. Ne pas exécuter `format confirm` sur le disque de boot ou sur un disque contenant des données à conserver.
 6. Noter le modèle du processeur, de la carte mère, du contrôleur SATA, de la carte graphique et la quantité de RAM pour les tests suivants.
 
-L’ISO GRUB produit par le Makefile est une image hybride BIOS ; elle peut servir de support live CD/USB avec un outil d’écriture d’image après vérification du périphérique cible. Aucune commande d’écriture de clé ou de disque n’est exécutée par ce dépôt.
+L’ISO GRUB produit par le Makefile est une image hybride BIOS. La commande `make usb` produit aussi `build/lumos-usb.img`, sans écrire sur aucun périphérique. La procédure complète pour une clé USB et une tour BIOS se trouve dans [le guide de test live](live-usb-bios.md). Aucune commande d’écriture de clé ou de disque n’est exécutée par ce dépôt.
 
 ## Limites restantes pour une installation physique
 
