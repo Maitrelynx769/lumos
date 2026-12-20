@@ -4,7 +4,7 @@
 
 Le RAMFS de l’étape 3 perd ses fichiers à l’arrêt de la machine. Cette étape ajoute un petit système de fichiers persistants sur un disque ATA virtuel ou physique. Le noyau **lit un disque au boot**, mais ne formate et n’écrit dessus que après une commande explicite.
 
-DiskFS v2 est testé dans QEMU avec ATA PIO, AHCI et NVMe. Il ne prend pas en charge l’UEFI ou USB mass storage. Les chemins SATA/AHCI et NVMe sont décrits dans [l’étape 6](step-06-bios-ahci.md) et [l’étape 8](step-08-nvme.md). L’installation BIOS du système est documentée séparément dans [l’installateur](install-bios.md).
+DiskFS v2 est testé dans QEMU avec ATA PIO, AHCI et NVMe. Le boot UEFI est traité dans [le guide UEFI](uefi.md) ; DiskFS ne prend pas en charge USB mass storage. Les chemins SATA/AHCI et NVMe sont décrits dans [l’étape 6](step-06-bios-ahci.md) et [l’étape 8](step-08-nvme.md). L’installation BIOS du système est documentée séparément dans [l’installateur](install-bios.md).
 
 ## ATA PIO, secteurs et LBA
 

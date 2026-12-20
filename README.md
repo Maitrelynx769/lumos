@@ -1,14 +1,14 @@
 # Lumos
 
-Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 8 fournissent une ISO bootable BIOS avec GRUB Multiboot2, un noyau 64 bits, la gestion de la RAM jusqu’à 64 Go, plusieurs drivers, un multitâche préemptif simple et une persistance ATA/AHCI/NVMe testée sous QEMU.
+Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 8 fournissent des ISO bootables BIOS et UEFI avec GRUB Multiboot2, un noyau 64 bits, la gestion de la RAM jusqu’à 64 Go, plusieurs drivers, un multitâche préemptif simple et une persistance ATA/AHCI/NVMe testée sous QEMU.
 
 ## Choix techniques
 
 - **C11 freestanding + assembleur GNU + GNU ld** : le C reste lisible pour les drivers, tandis que l’assembleur traite les transitions CPU qui ne doivent pas être cachées par un compilateur. Aucune bibliothèque standard n’est liée.
-- **GRUB Multiboot2** : le header demande explicitement un mode graphique ou le support EGA texte. Le test a montré que le handoff BIOS du protocole Limine natif initialise un framebuffer VBE ; Multiboot2 donne ici un contrôle plus direct des deux modes.
+- **GRUB Multiboot2** : le header demande explicitement un mode graphique ou le support EGA texte. Les chemins BIOS VBE et UEFI GOP sont testés ; Multiboot2 donne un contrôle direct du mode demandé.
 - **Pagination 4 niveaux** : l’étape 1 installe une table identité sur les 4 premiers GiB avec des pages de 2 MiB. L’étape 2 ajoute un allocateur physique, des mappings 4 Kio et des auto-tests.
 
-Le socle QEMU est stable pour les fonctionnalités documentées, y compris avec SATA/AHCI et NVMe, et l’installateur BIOS est testé sur des images disque. **La tour physique n’a pas été validée :** l’UEFI, les pilotes propres à votre matériel et le choix du disque restent à vérifier avant une installation bare-metal.
+Le socle QEMU est stable pour les fonctionnalités documentées, y compris SATA/AHCI, NVMe et le boot UEFI sous OVMF. L’installateur BIOS est testé sur images disque. **La tour physique n’a pas été validée :** Secure Boot, les pilotes propres à votre matériel et le choix du disque restent à vérifier avant une installation bare-metal.
 
 ## Fonctionnalités
 
@@ -89,6 +89,14 @@ Le socle QEMU est stable pour les fonctionnalités documentées, y compris avec 
 - Un contrôleur NVMe déjà actif n’est pas réinitialisé automatiquement : la commande shell `nvme reset confirm` est nécessaire pour le réinitialiser et remonter DiskFS.
 - Limites : un contrôleur et un namespace actifs à la fois, formats 512/4 Kio, BAR bas et reset du contrôleur après GRUB à valider prudemment sur matériel réel.
 
+### Boot UEFI x86_64
+
+- ISO UEFI avec GRUB Multiboot2 et framebuffer GOP `1024x768x32`.
+- Image USB UEFI avec partition FAT32 EFI et `/EFI/BOOT/BOOTX64.EFI` autonome.
+- Commandes `make uefi`, `make uefi-usb`, `make run-uefi`, `make test-uefi` et `make test-uefi-usb`.
+- Tests validés sous QEMU/OVMF ; Secure Boot et l’installation UEFI sur le disque interne restent à faire.
+- Voir [le guide UEFI](docs/uefi.md) pour la procédure live sur ta tour.
+
 ## Arborescence
 
 ```text
@@ -97,8 +105,8 @@ drivers/      GDT, IDT, PIC, PIT, ATA PIO, PCI/AHCI/NVMe, couche de blocs, clavi
 docs/         architecture et concepts pédagogiques
 fs/           RAMFS volatile et DiskFS persistant sur disque ATA
 ui/           serveur graphique, fenêtres et terminal
-boot/         configurations GRUB pour les variants texte et graphique
-scripts/      création de l’ISO, installateur BIOS et tests QEMU
+boot/         configurations GRUB BIOS, texte et UEFI
+scripts/      création des ISO/USB BIOS et UEFI, installateur et tests QEMU
 Makefile      compilation, ISO, exécution et tests
 ```
 
@@ -107,7 +115,7 @@ Makefile      compilation, ISO, exécution et tests
 Sur Debian/Ubuntu :
 
 ```sh
-sudo apt install build-essential grub-pc-bin grub-common xorriso mtools qemu-system-x86 python3
+sudo apt install build-essential grub-pc-bin grub-common grub-efi-amd64-bin xorriso mtools qemu-system-x86 ovmf python3
 make
 make run
 ```
@@ -149,9 +157,18 @@ make install-image
 make test-install
 ```
 
+Pour produire et tester les artefacts UEFI :
+
+```sh
+make uefi
+make uefi-usb
+make test-uefi
+make test-uefi-usb
+```
+
 Cela crée `build/lumos-install.img` sans écrire sur un périphérique physique. Le mode disque dédié du script d’installation est documenté avec ses confirmations destructives dans [l’installateur BIOS](docs/install-bios.md).
 
-Les artefacts sont écrits dans `build/`, qui est ignoré par Git. Les deux configurations sont `boot/grub.cfg` et `boot/grub-text.cfg`.
+Les artefacts sont écrits dans `build/`, qui est ignoré par Git. Les configurations sont `boot/grub.cfg`, `boot/grub-text.cfg` et `boot/grub-uefi.cfg`.
 
 ## Tests
 
@@ -168,13 +185,15 @@ make test-nvme-4k-recovery
 make test-nvme-namespaces
 make test-nvme-4k-namespaces
 make test-atomic
+make test-uefi
+make test-uefi-usb
 make test-install
 make test-usb
 make test-high-memory
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-nvme-namespaces` et `make test-nvme-4k-namespaces` vérifient ensuite deux namespaces avec des données indépendantes. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
+`make test` démarre les ISO BIOS et UEFI, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-nvme-namespaces` et `make test-nvme-4k-namespaces` vérifient ensuite deux namespaces avec des données indépendantes. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-uefi` et `make test-uefi-usb` vérifient l’ISO et la clé USB UEFI sous OVMF. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 
@@ -214,10 +233,11 @@ VGA text mode: OK
 | 6 | BIOS Legacy/CSM, PCI, SATA/AHCI et installateur d’image | Implémenté et testé dans QEMU ; validation sur tour physique restant à faire |
 | 7 | RAM au-delà de 4 Go jusqu’à 64 Go avec mapping haute | Implémenté et testé dans QEMU avec 4,5 Gio ; au-delà de 64 Go non supporté |
 | 8 | Backend NVMe 512/4 Kio avec files, DMA, FUA et plusieurs namespaces | Implémenté et testé dans QEMU avec deux namespaces ; USB/SD, autres formats et test physique restant à faire |
+| 9 | ISO et image USB UEFI x86_64 avec GRUB et GOP | Testé sous QEMU/OVMF ; Secure Boot, installation UEFI interne et test physique restant à faire |
 
 ## Limites volontaires des étapes 2 à 8
 
-- ISO BIOS x86_64 ; l’UEFI et le SMP ne sont pas pris en charge. L’installateur BIOS est testé sur images, mais son utilisation sur une tour physique reste à valider.
+- BIOS et UEFI x86_64 sont testés sous QEMU ; Secure Boot, le SMP et l’installateur UEFI sur disque interne ne sont pas pris en charge. L’utilisation sur une tour physique reste à valider.
 - L’allocateur physique et les mappings de la RAM sont limités à 64 GiB ; les adresses au-delà et les MMIO hauts ne sont pas couverts.
 - Les grandes pages de 2 MiB existantes ne sont pas encore divisées en pages 4 Kio ; le mapping 4 Kio est testé sur une adresse libre.
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
@@ -238,6 +258,7 @@ VGA text mode: OK
 - [Concepts de l’étape 5 et persistance ATA](docs/step-05-persistence.md)
 - [Chemin BIOS Legacy et SATA/AHCI](docs/step-06-bios-ahci.md)
 - [Installateur BIOS et validation matérielle](docs/install-bios.md)
+- [Boot UEFI x86_64 et clé USB UEFI](docs/uefi.md)
 - [Procédure de test live USB/CD sur tour BIOS](docs/live-usb-bios.md)
 - [RAM au-delà de 4 Go](docs/step-07-high-memory.md)
 - [Backend NVMe 512/4 Kio](docs/step-08-nvme.md)

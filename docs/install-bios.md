@@ -43,7 +43,7 @@ Remplacez `/dev/sdX` par le disque entier, pas par une partition. Le script exig
 - l’absence de système de fichiers monté sur le disque ou ses partitions lorsqu’`lsblk` est disponible ;
 - un périphérique de type `disk` avec `lsblk`, afin de refuser les partitions.
 
-Le script ne demande pas les droits root ; utilisez vos privilèges habituels après avoir vérifié la cible. Ne lancez jamais cette commande dans les tests automatiques. Lumos ne prend pas en charge l’UEFI dans cette version.
+Le script ne demande pas les droits root ; utilisez vos privilèges habituels après avoir vérifié la cible. Ne lancez jamais cette commande dans les tests automatiques. Cet installateur est réservé au BIOS ; il n’installe pas Lumos en UEFI. Voir [le guide UEFI](uefi.md) pour le test live UEFI.
 
 ## Disque de données DiskFS
 
@@ -52,6 +52,7 @@ L’installation BIOS et DiskFS sont deux opérations distinctes. `format confir
 ## Limites de validation
 
 - Tests effectués : QEMU avec images RAW jetables, boot CD et boot disque BIOS.
-- Non testé automatiquement : tour physique, clé USB physique, UEFI, SMP, USB mass storage, cartes SD et plusieurs contrôleurs NVMe simultanés.
+- L’ISO et la clé USB UEFI sont testés sous OVMF ; voir [le guide UEFI](uefi.md).
+- Non testé automatiquement : tour physique, clé USB physique, Secure Boot, SMP, USB mass storage, cartes SD et plusieurs contrôleurs NVMe simultanés.
 - DiskFS v2 réduit le risque de fichier partiel après coupure, mais ne fournit pas un journal applicatif complet ni une garantie contre toute panne matérielle.
 - Sauvegardez toujours les données avant une installation ou un formatage.

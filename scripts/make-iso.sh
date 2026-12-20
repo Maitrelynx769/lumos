@@ -10,4 +10,9 @@ rm -rf "$root"
 mkdir -p "$root/boot/grub" "$(dirname "$output")"
 cp "$kernel" "$root/$(basename "$kernel")"
 cp "$config" "$root/boot/grub/grub.cfg"
-grub-mkrescue -o "$output" "$root"
+grub_dir=${4:-}
+if [ -n "$grub_dir" ]; then
+    grub-mkrescue -d "$grub_dir" -o "$output" "$root"
+else
+    grub-mkrescue -o "$output" "$root"
+fi

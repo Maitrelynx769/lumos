@@ -94,6 +94,6 @@ help          -> clear
 clear         -> séquence ANSI d’effacement
 ```
 
-Les tests de boot vérifient aussi `RAMFS: self-test OK` et la présence du prompt `lumos> ` dans les deux ISO.
+Les tests de boot vérifient aussi `RAMFS: self-test OK` et la présence du prompt `lumos> ` dans les variants BIOS et UEFI.
 
 **Affichage :** le shell interactif est validé sur le variant texte VGA. Depuis l’étape 4, le variant graphique affiche aussi ce terminal dans une fenêtre ; voir [les concepts graphiques](step-04-graphical.md).

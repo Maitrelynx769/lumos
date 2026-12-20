@@ -3,7 +3,7 @@
 ## Vue d’ensemble
 
 ```text
-ISO GRUB BIOS
+ISO GRUB BIOS / UEFI
       |
       v
 Multiboot2 header + informations de boot
@@ -139,4 +139,4 @@ Cette distinction est importante : dans GRUB, la présence d’un tag framebuffe
 
 ## Frontières futures
 
-Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs, le RAMFS, DiskFS, le shell et le bureau sont isolés dans leurs propres modules pour permettre ensuite un allocateur virtuel par processus, les ports AHCI supplémentaires, les BAR hauts, les autres formats NVMe, USB/SD, l’UEFI et une composition graphique plus avancée.
+Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs, le RAMFS, DiskFS, le shell et le bureau sont isolés dans leurs propres modules pour permettre ensuite un allocateur virtuel par processus, les ports AHCI supplémentaires, les BAR hauts, les autres formats NVMe, USB/SD, Secure Boot, l’installateur UEFI interne et une composition graphique plus avancée.
