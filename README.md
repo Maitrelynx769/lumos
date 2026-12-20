@@ -83,8 +83,9 @@ Le noyau a été validé dans QEMU, y compris avec un contrôleur SATA/AHCI. Il 
 - Lectures/écritures DMA avec FUA et persistance validée après redémarrage QEMU.
 - Émulation de huit secteurs de 512 octets par bloc natif de 4 Kio avec lecture-modification-écriture.
 - Backend `nvme` sélectionné dans la couche de blocs après AHCI et avant ATA PIO.
-- Tests `make test-nvme` et `make test-nvme-4k` intégrés à `make test` avec des images RAW jetables.
-- Limites : NSID 1, formats 512/4 Kio, BAR bas et reset du contrôleur après GRUB à valider prudemment.
+- Tests `make test-nvme`, `make test-nvme-4k` et leurs variants de récupération intégrés à `make test` avec des images RAW jetables.
+- Un contrôleur NVMe déjà actif n’est pas réinitialisé automatiquement : la commande shell `nvme reset confirm` est nécessaire pour le réinitialiser et remonter DiskFS.
+- Limites : NSID 1, formats 512/4 Kio, BAR bas et reset du contrôleur après GRUB à valider prudemment sur matériel réel.
 
 ## Arborescence
 
@@ -151,12 +152,14 @@ make test-ahci
 make test-nvme
 make test-nvme-4k
 make test-recovery
+make test-nvme-recovery
+make test-nvme-4k-recovery
 make test-usb
 make test-high-memory
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 

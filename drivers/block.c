@@ -32,6 +32,17 @@ int block_init(void) {
     return -1;
 }
 
+int block_init_nvme(void) {
+    initialized = 0;
+    backend = BACKEND_NONE;
+    if (nvme_init() != 0) {
+        return -1;
+    }
+    backend = BACKEND_NVME;
+    initialized = 1;
+    return 0;
+}
+
 int block_read_sector(uint32_t lba, void *buffer) {
     if (!initialized) {
         return -1;

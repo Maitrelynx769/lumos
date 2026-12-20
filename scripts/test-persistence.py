@@ -30,6 +30,13 @@ def send_text(connection, text):
         time.sleep(0.08)
 
 
+def prepare_diskfs(connection, log, backend):
+    wait_for(log, "lumos> ")
+    if backend in ("nvme", "nvme4k"):
+        send_text(connection, "nvme reset confirm\n")
+        wait_for(log, "NVMe controller reset")
+
+
 def start_qemu(qemu, image, disk, log, backend=""):
     monitor = log + ".monitor"
     for path in (log, monitor):
@@ -120,7 +127,7 @@ def main():
     try:
         process, connection = start_qemu(qemu, image, disk, first_log, backend)
         try:
-            wait_for(first_log, "lumos> ")
+            prepare_diskfs(connection, first_log, backend)
             send_text(connection, "format confirm\n")
             wait_for(first_log, "Data disk formatted")
             send_text(connection, "write hello.txt persisted-data\n")
@@ -132,8 +139,11 @@ def main():
 
         process, connection = start_qemu(qemu, image, disk, second_log, backend)
         try:
-            wait_for(second_log, "DiskFS: mounted, persistent files loaded")
-            wait_for(second_log, "lumos> ")
+            prepare_diskfs(connection, second_log, backend)
+            if backend in ("nvme", "nvme4k"):
+                wait_for(second_log, "NVMe controller reset and DiskFS mounted")
+            else:
+                wait_for(second_log, "DiskFS: mounted, persistent files loaded")
             send_text(connection, "cat hello.txt\n")
             wait_for(second_log, "\npersisted-data\n")
             send_text(connection, "ls\n")
@@ -147,8 +157,11 @@ def main():
                 stream.write(b"X")
             process, connection = start_qemu(qemu, image, disk, recovery_log, backend)
             try:
-                wait_for(recovery_log, "DiskFS: mounted, persistent files loaded")
-                wait_for(recovery_log, "lumos> ")
+                prepare_diskfs(connection, recovery_log, backend)
+                if backend in ("nvme", "nvme4k"):
+                    wait_for(recovery_log, "NVMe controller reset and DiskFS mounted")
+                else:
+                    wait_for(recovery_log, "DiskFS: mounted, persistent files loaded")
                 send_text(connection, "cat hello.txt\n")
                 wait_for(recovery_log, "\npersisted-data\n")
             finally:

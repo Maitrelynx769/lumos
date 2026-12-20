@@ -8,6 +8,7 @@
 #define DISKFS_MAX_NAME 11
 
 int diskfs_init(void);
+int diskfs_init_nvme(void);
 int diskfs_format(void);
 int diskfs_save_file(const char *name, const void *data, size_t size);
 int diskfs_delete_file(const char *name);

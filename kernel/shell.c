@@ -5,6 +5,7 @@
 #include "physical_memory.h"
 #include "scheduler.h"
 #include "../drivers/keyboard.h"
+#include "../drivers/nvme.h"
 #include "../drivers/timer.h"
 #include "../fs/ramfs.h"
 #include "../fs/diskfs.h"
@@ -39,6 +40,7 @@ static void print_help(void) {
         "  ls             list RAMFS files\n"
         "  write <file> <text>  write a file (2048 bytes max)\n"
         "  rm <file>      remove a file\n"
+        "  nvme reset confirm  reset active NVMe controller and mount DiskFS\n"
         "  format confirm erase and format the data disk\n");
 }
 
@@ -191,6 +193,21 @@ static void shell_execute(char *line) {
         write_file_command(args);
     } else if (strcmp(command, "rm") == 0) {
         remove_file_command(args);
+    } else if (strcmp(command, "nvme") == 0) {
+        if (strcmp(args, "reset confirm") != 0) {
+            console_puts("usage: nvme reset confirm\n");
+        } else if (nvme_reset_confirm() != 0) {
+            console_puts("nvme: controller reset or initialization failed\n");
+        } else {
+            int status = diskfs_init_nvme();
+            if (status == 1) {
+                console_puts("NVMe controller reset and DiskFS mounted\n");
+            } else if (status == 0) {
+                console_puts("NVMe controller reset; DiskFS is not active\n");
+            } else {
+                console_puts("NVMe controller reset; DiskFS error\n");
+            }
+        }
     } else if (strcmp(command, "format") == 0) {
         if (strcmp(args, "confirm") != 0) {
             console_puts("format: danger, this erases the data disk; use 'format confirm'\n");

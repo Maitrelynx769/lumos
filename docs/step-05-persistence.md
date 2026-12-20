@@ -4,7 +4,7 @@
 
 Le RAMFS de l’étape 3 perd ses fichiers à l’arrêt de la machine. Cette étape ajoute un petit système de fichiers persistants sur un disque ATA virtuel ou physique. Le noyau sait maintenant **lire un disque au boot**, mais il ne formate et n’écrit dessus que après une commande explicite.
 
-Cette étape reste expérimentale. Elle ne transforme pas Lumos en distribution installable et ne prend pas en charge l’UEFI, NVMe ou USB. Le chemin SATA/AHCI est ajouté dans [l’étape 6](step-06-bios-ahci.md).
+Cette étape reste expérimentale. Elle ne transforme pas Lumos en distribution installable et ne prend pas en charge l’UEFI ou USB. Le chemin SATA/AHCI est ajouté dans [l’étape 6](step-06-bios-ahci.md), puis le backend NVMe dans [l’étape 8](step-08-nvme.md).
 
 ## ATA PIO, secteurs et LBA
 
@@ -85,6 +85,7 @@ Le boot ne fait que des **lectures**. Il ne formate jamais un disque automatique
 ## Commandes du shell
 
 ```text
+nvme reset confirm         réinitialise un contrôleur NVMe actif et remonte DiskFS
 format confirm             initialise DiskFS et vide le RAMFS
 write hello.txt texte      crée ou remplace un fichier
 cat hello.txt              affiche un fichier
@@ -93,6 +94,8 @@ ls                         liste les fichiers du RAMFS
 ```
 
 `write` et `rm` mettent aussi le RAMFS à jour. Si DiskFS est actif, ils écrivent également les métadonnées et les données sur le disque. Sans disque formaté, `write` affiche clairement que le fichier est seulement en RAM.
+
+Si un contrôleur NVMe était déjà actif au boot, Lumos ne le réinitialise pas automatiquement. Tapez `nvme reset confirm` pour autoriser cette réinitialisation et remonter DiskFS avec le backend NVMe. Cette commande ne formate pas le disque ; `format confirm` reste une opération distincte et destructive.
 
 **Attention :** `format confirm` efface la table DiskFS et rend les anciennes données de la zone DiskFS inaccessibles. La commande exige le mot `confirm` pour éviter un formatage accidentel. Ne l’utilisez jamais sur un disque contenant des données que vous voulez conserver. Le formatage ne constitue pas un effacement sécurisé de tout le disque.
 

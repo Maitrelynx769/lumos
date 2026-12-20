@@ -242,11 +242,12 @@ static int load_files(void) {
     return 0;
 }
 
-int diskfs_init(void) {
+static int diskfs_init_with_backend(int nvme_only) {
     active = 0;
     block_ready = 0;
     backup_ready = 0;
-    if (block_init() != 0) {
+    int block_status = nvme_only ? block_init_nvme() : block_init();
+    if (block_status != 0) {
         return 0;
     }
     block_ready = 1;
@@ -277,6 +278,14 @@ int diskfs_init(void) {
         return -1;
     }
     return 1;
+}
+
+int diskfs_init(void) {
+    return diskfs_init_with_backend(0);
+}
+
+int diskfs_init_nvme(void) {
+    return diskfs_init_with_backend(1);
 }
 
 int diskfs_format(void) {

@@ -6,7 +6,7 @@ L’étape 8 ajoute la detection PCI des contrôleurs NVMe et un accès DiskFS v
 
 Ce backend ne rend pas Lumos compatible avec tous les stockages. Les autres formats de blocs, les namespaces multiples, USB mass storage et les cartes SD ne sont pas couverts par cette étape.
 
-**Avertissement matériel :** le driver réinitialise le contrôleur NVMe après le handoff GRUB si `CC.EN` est actif. GRUB peut avoir configuré le contrôleur pendant son exploration PCI. Cette réinitialisation ne formate pas le disque, mais elle ne doit pas être faite sur un contrôleur que l’autre système utilise activement. Sur une tour physique, valider d’abord le comportement avec un disque de test et une sauvegarde.
+**Avertissement matériel :** si `CC.EN` est actif après le handoff GRUB, le driver ne réinitialise pas automatiquement le contrôleur. Il signale ce contrôleur actif et laisse DiskFS indisponible jusqu’à ce que l’utilisateur tape `nvme reset confirm` dans le shell. Cette commande explicite réinitialise le contrôleur, puis remonte DiskFS via NVMe ; elle ne formate pas le disque. Une réinitialisation peut cependant perturber un autre système qui utilise le contrôleur : sur une tour physique, utiliser d’abord un disque de test et une sauvegarde.
 
 ## Detection et initialisation
 
@@ -18,7 +18,7 @@ La séquence d’initialisation est :
 PCI NVMe
   |
   +-- lecture CAP, CC et CSTS
-  +-- reset si CC.EN était actif
+  +-- reset seulement après `nvme reset confirm`
   +-- configuration des files admin
   +-- activation du contrôleur
   +-- Identify Namespace NSID 1
@@ -82,6 +82,8 @@ L’écriture positionne le bit **FUA** (`CDW12` bit 30), afin que la complétio
 ```sh
 make test-nvme
 make test-nvme-4k
+make test-nvme-recovery
+make test-nvme-4k-recovery
 ```
 
 Le test 512 octets utilise :
@@ -94,13 +96,13 @@ Le test 512 octets utilise :
 
 Le test `nvme4k` ajoute `logical_block_size=4096,physical_block_size=4096` au namespace. Il exécute le même scénario et attend `NVME4K disk persistence across reboot: OK` pour ce variant. Le test 512 octets attend `NVME disk persistence across reboot: OK`.
 
-Le scénario commun est `format confirm`, l’écriture de `hello.txt`, l’arrêt de QEMU, le second boot avec la même image et la relecture. `make test` exécute les deux variants. Aucun disque physique n’est accédé.
+Le scénario commun est `nvme reset confirm`, puis `format confirm`, l’écriture de `hello.txt`, l’arrêt de QEMU, le second boot avec la même image, une nouvelle `nvme reset confirm` et la relecture. Les tests de récupération corrompent aussi la copie principale des métadonnées avant le boot. `make test` exécute les deux variants et leurs tests de récupération. Aucun disque physique n’est accédé.
 
 ## Limites restantes
 
 - Un seul namespace, NSID 1 ; formats natifs de 512 octets ou 4 Kio émulé.
 - Pas d’autres formats de blocs, de namespaces multiples ou de namespaces en lecture seule.
 - BAR doit être dans les 4 premiers GiB ; pas de mapping MMIO haut.
-- Reset du contrôleur après GRUB, à valider prudemment sur matériel réel.
+- Reset du contrôleur après GRUB uniquement sur confirmation explicite `nvme reset confirm`, à valider prudemment sur matériel réel.
 - Pas de NVMe-over-Fabrics, USB, carte SD ou installateur disque.
 - Pas de test sur le matériel physique de l’utilisateur.

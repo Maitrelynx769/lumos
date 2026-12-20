@@ -80,6 +80,7 @@ static uint64_t sector_count;
 static uint8_t native_sector_shift;
 static uint32_t doorbell_stride;
 static int ready;
+static int allow_reset;
 
 static uint32_t mmio_read32(uint32_t offset) {
     return *(volatile uint32_t *)(regs + offset);
@@ -217,6 +218,10 @@ static int try_controller(uint32_t bus, uint32_t slot, uint32_t function) {
     }
     uint32_t initial_cc = mmio_read32(NVME_CC);
     if ((initial_cc & NVME_CC_EN) != 0) {
+        if (!allow_reset) {
+            regs = 0;
+            return NVME_ACTIVE_CONTROLLER;
+        }
         mmio_write32(NVME_CC, 0);
         if (wait_ready(0) != 0) {
             regs = 0;
@@ -283,6 +288,9 @@ static int try_controller(uint32_t bus, uint32_t slot, uint32_t function) {
 }
 
 int nvme_init(void) {
+    if (ready) {
+        return 0;
+    }
     ready = 0;
     sector_count = 0;
     native_sector_shift = 0;
@@ -310,14 +318,25 @@ int nvme_init(void) {
                     ((class_register >> 8) & 0xFFU) != 0x02) {
                     continue;
                 }
-                if (try_controller(bus, slot, function) == 0) {
+                int status = try_controller(bus, slot, function);
+                if (status == 0) {
                     ready = 1;
                     return 0;
+                }
+                if (status == NVME_ACTIVE_CONTROLLER) {
+                    return status;
                 }
             }
         }
     }
     return -1;
+}
+
+int nvme_reset_confirm(void) {
+    allow_reset = 1;
+    int status = nvme_init();
+    allow_reset = 0;
+    return status;
 }
 
 int nvme_read_sector(uint32_t lba, void *buffer) {
