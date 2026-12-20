@@ -7,6 +7,7 @@
 #include "../drivers/keyboard.h"
 #include "../drivers/timer.h"
 #include "../fs/ramfs.h"
+#include "../ui/server.h"
 
 #define SHELL_LINE_MAX 128
 #define SHELL_PROMPT "lumos> "
@@ -145,10 +146,11 @@ static void shell_execute(char *line) {
 void shell_run(void) {
     char line[SHELL_LINE_MAX];
     size_t length = 0;
-    console_puts("Lumos step 3: shell + RAMFS\n");
+    console_puts("Lumos step 4: shell + RAMFS\n");
     console_puts("Type 'help' for commands.\n");
     console_puts(SHELL_PROMPT);
     for (;;) {
+        ui_server_poll();
         int character = keyboard_getchar();
         if (character < 0) {
             __asm__ volatile("hlt");

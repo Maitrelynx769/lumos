@@ -35,6 +35,60 @@ def send_text(connection, text):
         time.sleep(0.12)
 
 
+def read_ppm(path):
+    with open(path, "rb") as stream:
+        data = stream.read()
+    position = 0
+    tokens = []
+    while len(tokens) < 4:
+        while data[position:position + 1].isspace():
+            position += 1
+        if data[position:position + 1] == b"#":
+            position = data.index(b"\n", position) + 1
+            continue
+        end = position
+        while not data[end:end + 1].isspace():
+            end += 1
+        tokens.append(data[position:end])
+        position = end
+    if data[position:position + 1].isspace():
+        position += 1
+    if tokens[0] != b"P6":
+        raise RuntimeError("unexpected screenshot format")
+    width = int(tokens[1])
+    height = int(tokens[2])
+    pixels = data[position:position + width * height * 3]
+    if len(pixels) != width * height * 3:
+        raise RuntimeError("truncated screenshot")
+    return width, height, pixels
+
+
+def pixel(pixels, width, x, y):
+    offset = (y * width + x) * 3
+    return tuple(pixels[offset:offset + 3])
+
+
+def test_mouse(connection, log):
+    dump = log + ".ppm"
+    try:
+        os.unlink(dump)
+    except FileNotFoundError:
+        pass
+    for command in ("mouse_move -412 -324", "mouse_button 1", "mouse_move 100 50", "mouse_button 0"):
+        connection.sendall((command + "\n").encode())
+        time.sleep(0.4)
+    connection.sendall(("screendump " + dump + "\n").encode())
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not os.path.exists(dump):
+        time.sleep(0.1)
+    if not os.path.exists(dump):
+        raise RuntimeError("screenshot was not created")
+    time.sleep(0.5)
+    width, _, pixels = read_ppm(dump)
+    if pixel(pixels, width, 140, 100) != (0x17, 0x5C, 0xD3):
+        raise RuntimeError("terminal window did not move with the mouse")
+
+
 def main():
     if len(sys.argv) != 3:
         print("usage: test-keyboard.py IMAGE LOG", file=sys.stderr)
@@ -78,6 +132,7 @@ def main():
             time.sleep(0.1)
         if connection is None:
             raise RuntimeError("QEMU monitor is unavailable")
+        wait_for(log, "GUI: OK")
         wait_for(log, "lumos> ")
         send_text(connection, "echo ab\n")
         wait_for(log, "echo ab\nab\n")
@@ -93,10 +148,11 @@ def main():
         wait_for(log, "clear")
         send_text(connection, "clear\n")
         wait_for(log, "\x1b[2J")
-        print("Keyboard and shell: OK")
+        test_mouse(connection, log)
+        print("Keyboard, shell and GUI: OK")
         return 0
     except Exception as error:
-        print("Keyboard/shell test failed: " + str(error), file=sys.stderr)
+        print("Keyboard/shell/GUI test failed: " + str(error), file=sys.stderr)
         output = read_log(log)
         if output:
             print(output, file=sys.stderr)

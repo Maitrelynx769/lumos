@@ -21,7 +21,10 @@ C_SOURCES := \
 	drivers/pic.c \
 	drivers/timer.c \
 	drivers/keyboard.c \
-	drivers/framebuffer.c
+	drivers/mouse.c \
+	drivers/framebuffer.c \
+	ui/terminal.c \
+	ui/server.c
 ASM_SOURCES := kernel/entry.S drivers/gdt.S drivers/idt.S
 C_OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(C_SOURCES))
 ASM_OBJECTS := $(patsubst %.S,$(BUILD_DIR)/asm/%.o,$(ASM_SOURCES))
@@ -85,7 +88,7 @@ run-text: $(BUILD_DIR)/lumos-text.iso
 	$(QEMU) -cdrom $(BUILD_DIR)/lumos-text.iso -m 128M -serial stdio -no-reboot
 
 test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard
-	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'Framebuffer demo: OK'
+	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'GUI: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
 
 test-keyboard: $(BUILD_DIR)/lumos.iso

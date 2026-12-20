@@ -96,4 +96,4 @@ clear         -> séquence ANSI d’effacement
 
 Les tests de boot vérifient aussi `RAMFS: self-test OK` et la présence du prompt `lumos> ` dans les deux ISO.
 
-**Affichage :** le shell interactif est validé sur le variant texte VGA. Le variant graphique conserve la démo framebuffer de l’étape 1 et expose le shell sur la série ; le terminal graphique complet sera traité à l’étape 4.
+**Affichage :** le shell interactif est validé sur le variant texte VGA. Depuis l’étape 4, le variant graphique affiche aussi ce terminal dans une fenêtre ; voir [les concepts graphiques](step-04-graphical.md).

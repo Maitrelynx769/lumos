@@ -4,6 +4,7 @@
 #include "serial.h"
 #include "timer.h"
 #include "keyboard.h"
+#include "mouse.h"
 #include "../kernel/scheduler.h"
 #include "../kernel/libc.h"
 
@@ -62,6 +63,11 @@ void isr_handler(struct interrupt_frame *frame) {
     if (frame->vector == 33) {
         keyboard_handle_interrupt();
         pic_send_eoi(1);
+        return;
+    }
+    if (frame->vector == 44) {
+        mouse_handle_interrupt();
+        pic_send_eoi(12);
         return;
     }
     if (frame->vector >= 32 && frame->vector < 48) {

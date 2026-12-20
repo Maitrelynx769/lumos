@@ -7,6 +7,7 @@
 #include "shell.h"
 #include "../fs/ramfs.h"
 #include "../drivers/framebuffer.h"
+#include "../ui/server.h"
 #include "../drivers/gdt.h"
 #include "../drivers/idt.h"
 #include "../drivers/pic.h"
@@ -41,9 +42,9 @@ static int wait_for_scheduler(void) {
 void kmain(uint32_t magic, uint32_t information) {
     serial_init();
     vga_init();
-    serial_puts("LUMOS boot: step 3\n");
+    serial_puts("LUMOS boot: step 4\n");
     vga_set_color(0x0F, 0x01);
-    vga_puts("LUMOS / ETAPE 3\n");
+    vga_puts("LUMOS / ETAPE 4\n");
     vga_puts("Long mode 64 bits / Multiboot2\n");
 
     if (magic != MULTIBOOT2_BOOTLOADER_MAGIC) {
@@ -138,9 +139,16 @@ void kmain(uint32_t magic, uint32_t information) {
         serial_print_decimal(framebuffer.bpp);
         serial_putc('\n');
         if (framebuffer_init(&framebuffer) == 0) {
-            framebuffer_demo();
-            serial_puts("Framebuffer demo: OK\n");
-            vga_puts("Framebuffer RGB 32: OK\n");
+            __asm__ volatile("cli");
+            int gui_status = ui_server_init((int)framebuffer.width, (int)framebuffer.height);
+            __asm__ volatile("sti");
+            if (gui_status == 0) {
+                serial_puts("GUI: OK\n");
+                vga_puts("GUI: OK\n");
+            } else {
+                serial_puts("GUI: initialization failed\n");
+                vga_puts("GUI: initialization failed\n");
+            }
         } else {
             serial_puts("Framebuffer format unsupported\n");
             vga_puts("Framebuffer format unsupported\n");
@@ -161,8 +169,8 @@ void kmain(uint32_t magic, uint32_t information) {
     vga_puts("VGA text mode: OK\n");
 #endif
 
-    vga_puts("Lumos step 3 is running.\n");
-    serial_puts("Lumos step 3 is running.\n");
+    vga_puts("Lumos step 4 is running.\n");
+    serial_puts("Lumos step 4 is running.\n");
     serial_puts("Keyboard: ready\n");
     shell_run();
 }

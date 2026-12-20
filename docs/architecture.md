@@ -26,6 +26,7 @@ kernel/main.c (64 bits)
   - RAMFS et auto-test
   - scheduler, PIT 100 Hz et clavier PS/2
   - shell interactif et console VGA/série
+  - bureau graphique, fenêtres, souris et horloge
       |
       +----> drivers/vga.c         mode texte 80x25
       +----> drivers/framebuffer.c mode RGB 32 bits
@@ -54,10 +55,12 @@ Le noyau est lié à `1 MiB`. La pagination identité permet au code, aux donné
 | `drivers/pic.*` | Masques, remappage et EOI du PIC 8259 |
 | `drivers/timer.c` | PIT canal 0 et compteur de ticks |
 | `drivers/keyboard.c` | Scancode set 1 et tampon de caractères |
+| `drivers/mouse.c` | Paquets PS/2, boutons et position du curseur |
 | `drivers/vga.c` | Tampon texte VGA 80×25 |
 | `drivers/framebuffer.c` | Pixels, rectangles, glyphes et demo |
 | `drivers/serial.c` | Sortie COM1 pour les tests headless |
-| `ui/` | Frontière prévue pour le serveur graphique de l’étape 4 |
+| `ui/server.c` | Bureau, fenêtres, barre des tâches et curseur |
+| `ui/terminal.c` | Buffer texte et défilement du terminal graphique |
 
 ## Pagination initiale et pagination 4 Kio
 
@@ -111,7 +114,13 @@ keyboard IRQ1 -> tampon -> shell -> console -> VGA + COM1
                               +--> ls / cat -> fs/ramfs.c
 ```
 
-Le RAMFS garde les entrées et les contenus dans la RAM. Les contenus sont alloués avec le heap ; `ls` énumère les entrées et `cat` retourne leur pointeur et leur taille. Le shell interactif est validé sur le variant texte. Sur le variant graphique, la démo framebuffer reste active et la console du shell est visible sur la série jusqu’à l’étape 4.
+Le RAMFS garde les entrées et les contenus dans la RAM. Les contenus sont alloués avec le heap ; `ls` énumère les entrées et `cat` retourne leur pointeur et leur taille. Sur le variant graphique, `ui/server.c` dessine aussi le buffer du terminal dans une fenêtre ; la sortie série reste disponible pour les tests headless.
+
+## Bureau graphique
+
+`ui/server.c` repeint le fond, deux fenêtres, la barre des tâches et le curseur. La souris PS/2 est gérée sur IRQ12 (vecteur 44) ; ses paquets mettent à jour la position et les boutons. Une pression sur la barre de titre active un glissement, **X** ferme une fenêtre et la barre des tâches la rouvre.
+
+Le terminal graphique utilise le même buffer que la console du shell. L’horloge affiche `timer_ticks() / 100`, donc l’uptime et non une heure temps réel. Le rendu est limité à environ 20 images par seconde. Voir [les concepts de l’étape 4](step-04-graphical.md).
 
 ## Séparation texte/graphique
 
@@ -121,4 +130,4 @@ Cette distinction est importante : dans GRUB, la présence d’un tag framebuffe
 
 ## Frontières futures
 
-Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs, le RAMFS et le shell sont isolés dans leurs propres modules pour permettre ensuite un vrai allocateur virtuel par processus, la persistance sur disque et un serveur graphique complet à l’étape 4.
+Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs, le RAMFS, le shell et le bureau sont isolés dans leurs propres modules pour permettre ensuite un allocateur virtuel par processus, la persistance sur disque, l’UEFI et une composition graphique plus avancée.
