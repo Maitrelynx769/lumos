@@ -61,6 +61,14 @@ void kmain(uint32_t magic, uint32_t information) {
     pic_init();
     idt_init();
     serial_puts("IDT: 256 gates installed\n");
+#ifdef LUMOS_EXCEPTION_TEST
+    __asm__ volatile(
+        "movabs $0x0000010000000000, %%rax\n\t"
+        "movq (%%rax), %%rax"
+        :
+        :
+        : "rax", "memory");
+#endif
     serial_puts("Paging: 4-level identity map, first 4 GiB\n");
 
     int memory_status = physical_memory_init(information);

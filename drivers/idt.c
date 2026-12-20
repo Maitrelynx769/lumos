@@ -5,6 +5,7 @@
 #include "timer.h"
 #include "keyboard.h"
 #include "mouse.h"
+#include "vga.h"
 #include "../kernel/scheduler.h"
 #include "../kernel/libc.h"
 
@@ -49,6 +50,23 @@ void idt_init(void) {
     __asm__ volatile("lidt %0" : : "m"(descriptor) : "memory");
 }
 
+static void exception_puts(const char *string) {
+    serial_puts(string);
+    vga_puts(string);
+}
+
+static void exception_print_decimal(uint64_t value) {
+    char buffer[21];
+    print_decimal(buffer, value);
+    exception_puts(buffer);
+}
+
+static void exception_print_hexadecimal(uint64_t value) {
+    char buffer[17];
+    print_hexadecimal(buffer, value);
+    exception_puts(buffer);
+}
+
 void isr_handler(struct interrupt_frame *frame) {
     if (frame->vector == 3) {
         serial_puts("IDT: breakpoint int3 handled\n");
@@ -74,11 +92,22 @@ void isr_handler(struct interrupt_frame *frame) {
         pic_send_eoi((uint8_t)(frame->vector - 32));
         return;
     }
-    serial_puts("Fatal CPU exception vector=");
-    serial_print_decimal(frame->vector);
-    serial_puts(" error=");
-    serial_print_hexadecimal(frame->error_code);
-    serial_puts("\n");
+    uint64_t cr2 = 0;
+    if (frame->vector == 14) {
+        __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
+    }
+    exception_puts("\nKERNEL EXCEPTION\n");
+    exception_puts("vector=");
+    exception_print_decimal(frame->vector);
+    exception_puts(" error=0x");
+    exception_print_hexadecimal(frame->error_code);
+    if (frame->vector == 14) {
+        exception_puts(" CR2=0x");
+        exception_print_hexadecimal(cr2);
+    }
+    exception_puts(" RIP=0x");
+    exception_print_hexadecimal(frame->rip);
+    exception_puts("\nSystem halted; recovery requires a process context.\n");
     for (;;) {
         __asm__ volatile("cli; hlt");
     }
