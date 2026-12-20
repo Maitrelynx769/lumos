@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+import os
+import socket
+import subprocess
+import sys
+import time
+
+
+def read_log(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as stream:
+            return stream.read().replace("\r\n", "\n")
+    except FileNotFoundError:
+        return ""
+
+
+def wait_for(path, expected, timeout=12):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if expected in read_log(path):
+            return
+        time.sleep(0.1)
+    raise RuntimeError("expected output not found: " + expected + "\n" + read_log(path))
+
+
+def send_text(connection, text):
+    key_names = {" ": "spc", "/": "slash", ".": "dot", "-": "minus", "\n": "ret"}
+    for character in text:
+        connection.sendall(("sendkey " + key_names.get(character, character) + "\n").encode())
+        time.sleep(0.08)
+
+
+def start_qemu(qemu, image, disk, log):
+    monitor = log + ".monitor"
+    for path in (log, monitor):
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+    process = subprocess.Popen(
+        [
+            qemu,
+            "-cdrom", image,
+            "-drive", "file=" + disk + ",format=raw,if=ide",
+            "-m", "128M",
+            "-display", "none",
+            "-serial", "file:" + log,
+            "-monitor", "unix:" + monitor + ",server=on,wait=off",
+            "-no-reboot",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    connection = None
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if os.path.exists(monitor):
+            try:
+                connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                connection.connect(monitor)
+                break
+            except OSError:
+                connection.close()
+                connection = None
+        if process.poll() is not None:
+            raise RuntimeError("QEMU exited before opening the monitor")
+        time.sleep(0.1)
+    if connection is None:
+        process.terminate()
+        process.wait()
+        raise RuntimeError("QEMU monitor is unavailable")
+    return process, connection
+
+
+def stop_qemu(process, connection):
+    connection.close()
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    process.stderr.close()
+
+
+def main():
+    if len(sys.argv) != 3:
+        print("usage: test-persistence.py IMAGE WORK_PREFIX", file=sys.stderr)
+        return 2
+    image = os.path.abspath(sys.argv[1])
+    prefix = os.path.abspath(sys.argv[2])
+    disk = prefix + ".img"
+    first_log = prefix + "-first.log"
+    second_log = prefix + "-second.log"
+    with open(disk, "wb") as stream:
+        stream.truncate(1024 * 1024)
+    qemu = os.environ.get("QEMU", "qemu-system-x86_64")
+    try:
+        process, connection = start_qemu(qemu, image, disk, first_log)
+        try:
+            wait_for(first_log, "lumos> ")
+            send_text(connection, "format confirm\n")
+            wait_for(first_log, "Data disk formatted")
+            send_text(connection, "write hello.txt persisted-data\n")
+            wait_for(first_log, "written to RAMFS and disk")
+            send_text(connection, "cat hello.txt\n")
+            wait_for(first_log, "\npersisted-data\n")
+        finally:
+            stop_qemu(process, connection)
+
+        process, connection = start_qemu(qemu, image, disk, second_log)
+        try:
+            wait_for(second_log, "DiskFS: mounted, persistent files loaded")
+            wait_for(second_log, "lumos> ")
+            send_text(connection, "cat hello.txt\n")
+            wait_for(second_log, "\npersisted-data\n")
+            send_text(connection, "ls\n")
+            wait_for(second_log, "hello.txt")
+        finally:
+            stop_qemu(process, connection)
+        print("ATA disk persistence across reboot: OK")
+        return 0
+    except Exception as error:
+        print("Disk persistence test failed: " + str(error), file=sys.stderr)
+        for path in (first_log, second_log):
+            output = read_log(path)
+            if output:
+                print(output, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

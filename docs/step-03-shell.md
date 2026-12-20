@@ -59,7 +59,7 @@ console_write(info.data, info.size)
 
 Le remplacement alloue d’abord la nouvelle copie : si l’allocation échoue, l’ancien fichier reste intact. La suppression libère le contenu avec `kfree`. L’auto-test crée un fichier, le lit, le remplace, puis le supprime et vérifie qu’il n’est plus accessible.
 
-Ce RAMFS est volontairement simple : pas de sous-répertoires, de permissions, de journalisation ou de persistance sur disque.
+Ce RAMFS de l’étape 3 est volontairement simple : pas de sous-répertoires, de permissions ou de journalisation. La persistance ATA expérimentale est ajoutée dans [l’étape 5](step-05-persistence.md).
 
 ## 3. Commandes du shell
 

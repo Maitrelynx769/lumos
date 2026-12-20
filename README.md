@@ -1,6 +1,6 @@
 # Lumos
 
-Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 4 fournissent une ISO bootable avec GRUB Multiboot2, un noyau 64 bits, la gestion de la mémoire, quelques drivers et un multitâche préemptif simple.
+Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 5 fournissent une ISO bootable avec GRUB Multiboot2, un noyau 64 bits, la gestion de la mémoire, quelques drivers, un multitâche préemptif simple et une persistance ATA expérimentale.
 
 ## Choix techniques
 
@@ -51,13 +51,21 @@ Le noyau a été validé dans QEMU. Il n’a pas été testé sur du matériel r
 - Souris PS/2 sur IRQ12 avec paquets signés, boutons et auto-test.
 - Horloge uptime basée sur le PIT 100 Hz.
 
+### Étape 5 — persistance ATA et DiskFS
+
+- Driver ATA PIO pour le disque IDE primaire master, avec IDENTIFY, LBA28, lecture/écriture de secteurs de 512 octets et cache flush.
+- DiskFS avec superblock, 16 entrées de répertoire et fichiers de 2048 octets maximum.
+- Chargement des fichiers persistants au boot lorsque le disque est déjà formaté ; aucune écriture automatique au boot.
+- Commandes shell `write`, `rm` et `format confirm` ; sans disque formaté, les fichiers restent en RAM.
+- Test QEMU complet : formatage sur une image RAW jetable, écriture, redémarrage et relecture du fichier.
+
 ## Arborescence
 
 ```text
 kernel/       entrée Multiboot2, allocateurs, scheduler, console, shell et noyau
-drivers/      GDT, IDT, PIC, PIT, clavier/souris PS/2, VGA, framebuffer et port E/S
+drivers/      GDT, IDT, PIC, PIT, ATA PIO, clavier/souris PS/2, VGA, framebuffer et port E/S
 docs/         architecture et concepts pédagogiques
-fs/           système de fichiers en RAM (ramfs)
+fs/           RAMFS volatile et DiskFS persistant sur disque ATA
 ui/           serveur graphique, fenêtres et terminal
 boot/         configurations GRUB pour les variants texte et graphique
 scripts/      création de l’ISO et tests QEMU
@@ -86,6 +94,16 @@ Le variant VGA texte est disponible séparément :
 make run-text
 ```
 
+Pour essayer la persistance avec une image disque virtuelle jetable :
+
+```sh
+truncate -s 1M build/lumos-data.img
+qemu-system-x86_64 -cdrom build/lumos-text.iso \
+  -drive file=build/lumos-data.img,format=raw,if=ide -m 128M
+```
+
+Dans le shell, `format confirm` initialise cette image, puis `write hello.txt texte` conserve le fichier sur l’image. **Ne remplacez pas l’image par un disque physique : le formatage efface sa table DiskFS.** Voir [l’étape 5](docs/step-05-persistence.md).
+
 Les artefacts sont écrits dans `build/`, qui est ignoré par Git. Les deux configurations sont `boot/grub.cfg` et `boot/grub-text.cfg`.
 
 ## Tests
@@ -93,10 +111,11 @@ Les artefacts sont écrits dans `build/`, qui est ignoré par Git. Les deux conf
 ```sh
 make test
 make test-keyboard
+make test-persistence
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture.
 
 Sorties principales attendues dans la série :
 
@@ -105,12 +124,13 @@ Physical memory: self-test OK
 Paging: self-test OK
 Heap: self-test OK, slab pages=3
 RAMFS: self-test OK
+DiskFS: no formatted data disk; RAMFS only
 IDT: breakpoint int3 handled
 Interrupts: enabled, PIC masked, int3 returned
 Scheduler: preemptive switch OK, switches=3
 GUI: OK
 Keyboard: ready
-Lumos step 4: shell + RAMFS
+Lumos step 5: shell + RAMFS + disk persistence
 lumos>
 ```
 
@@ -129,15 +149,17 @@ VGA text mode: OK
 | 2 | Mémoire physique/virtuelle, heap, PIT/PIC, PS/2 et multitâche préemptif | Implémenté et testé dans QEMU ; APIC restant à faire |
 | 3 | Shell interactif, commandes et système de fichiers en RAM | Implémenté et testé dans QEMU |
 | 4 | Bureau graphique minimal, fenêtres, souris, terminal et horloge | Implémenté et testé dans QEMU |
+| 5 | ATA PIO, DiskFS et persistance des fichiers sur image disque | Implémenté et testé dans QEMU ; matériel réel restant à valider |
 
-## Limites volontaires des étapes 2 à 4
+## Limites volontaires des étapes 2 à 5
 
-- ISO BIOS x86_64 ; l’UEFI, le SMP et l’installation sur disque ne sont pas encore pris en charge.
+- ISO BIOS x86_64 ; l’UEFI, le SMP et l’installation de Lumos sur le disque de boot ne sont pas encore pris en charge.
 - L’allocateur physique et la map identité initiale ne couvrent que les adresses inférieures à 4 GiB.
 - Les grandes pages de 2 MiB existantes ne sont pas encore divisées en pages 4 Kio ; le mapping 4 Kio est testé sur une adresse libre.
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
-- Le RAMFS est à plat : pas de sous-répertoires, de permissions ou de persistance sur disque.
+- Le RAMFS et DiskFS sont à plat : pas de sous-répertoires ni de permissions. DiskFS est limité à 16 fichiers de 2048 octets, sans journal ni protection contre une coupure pendant une écriture.
+- DiskFS ne gère qu’ATA PIO primaire master en LBA28 ; AHCI, NVMe, USB et l’installation sur le disque de boot restent à faire.
 - Le bureau graphique est minimal : pas de composition, de redimensionnement ou de gestion avancée des fenêtres.
 - L’horloge graphique affiche l’uptime PIT, pas une heure temps réel ; la résolution minimale acceptée est 800×600.
 - Pas de curseur matériel.
@@ -149,5 +171,6 @@ VGA text mode: OK
 - [Concepts de l’étape 2](docs/step-02-foundations.md)
 - [Concepts de l’étape 3](docs/step-03-shell.md)
 - [Concepts de l’étape 4](docs/step-04-graphical.md)
+- [Concepts de l’étape 5 et persistance ATA](docs/step-05-persistence.md)
 - [Spécification Multiboot2](https://www.gnu.org/software/grub/manual/multiboot2/multiboot.html)
 - [Manual GRUB](https://www.gnu.org/software/grub/manual/grub/grub.html)

@@ -7,6 +7,7 @@
 #include "../drivers/keyboard.h"
 #include "../drivers/timer.h"
 #include "../fs/ramfs.h"
+#include "../fs/diskfs.h"
 #include "../ui/server.h"
 
 #define SHELL_LINE_MAX 128
@@ -35,7 +36,10 @@ static void print_help(void) {
         "  ps             list kernel tasks\n"
         "  meminfo        show memory information\n"
         "  cat <file>     print a RAMFS file\n"
-        "  ls             list RAMFS files\n");
+        "  ls             list RAMFS files\n"
+        "  write <file> <text>  write a file (2048 bytes max)\n"
+        "  rm <file>      remove a file\n"
+        "  format confirm erase and format the data disk\n");
 }
 
 static void print_tasks(void) {
@@ -97,6 +101,53 @@ static void print_file(const char *path) {
     }
 }
 
+static void write_file_command(char *args) {
+    if (*args == '\0') {
+        console_puts("usage: write <file> <text>\n");
+        return;
+    }
+    char *text = args;
+    while (*text != '\0' && *text != ' ' && *text != '\t') {
+        ++text;
+    }
+    if (*text == '\0') {
+        console_puts("usage: write <file> <text>\n");
+        return;
+    }
+    *text++ = '\0';
+    text = skip_spaces(text);
+    size_t size = strlen(text);
+    if (ramfs_write_file(args, text, size) != 0) {
+        console_puts("write: invalid name or RAMFS error\n");
+        return;
+    }
+    if (diskfs_is_active()) {
+        if (diskfs_save_file(args, text, size) != 0) {
+            console_puts("write: disk error; file is only in RAM\n");
+            return;
+        }
+        console_puts("written to RAMFS and disk\n");
+    } else {
+        console_puts("written to RAM only; format confirm to enable disk storage\n");
+    }
+}
+
+static void remove_file_command(const char *path) {
+    if (*path == '\0') {
+        console_puts("usage: rm <file>\n");
+        return;
+    }
+    if (ramfs_remove_file(path) != 0) {
+        console_puts("rm: file not found\n");
+        return;
+    }
+    if (diskfs_is_active() && diskfs_delete_file(path) != 0) {
+        console_puts("rm: removed from RAM; disk error\n");
+        return;
+    }
+    console_puts("removed\n");
+}
+
 static void shell_execute(char *line) {
     char *command = skip_spaces(line);
     trim_trailing(command);
@@ -136,6 +187,18 @@ static void shell_execute(char *line) {
         } else {
             list_files();
         }
+    } else if (strcmp(command, "write") == 0) {
+        write_file_command(args);
+    } else if (strcmp(command, "rm") == 0) {
+        remove_file_command(args);
+    } else if (strcmp(command, "format") == 0) {
+        if (strcmp(args, "confirm") != 0) {
+            console_puts("format: danger, this erases the data disk; use 'format confirm'\n");
+        } else if (diskfs_format() != 0) {
+            console_puts("format: no writable data disk or ATA error\n");
+        } else {
+            console_puts("Data disk formatted; RAMFS cleared\n");
+        }
     } else {
         console_puts("Unknown command: ");
         console_puts(command);
@@ -146,7 +209,7 @@ static void shell_execute(char *line) {
 void shell_run(void) {
     char line[SHELL_LINE_MAX];
     size_t length = 0;
-    console_puts("Lumos step 4: shell + RAMFS\n");
+    console_puts("Lumos step 5: shell + RAMFS + disk persistence\n");
     console_puts("Type 'help' for commands.\n");
     console_puts(SHELL_PROMPT);
     for (;;) {

@@ -1,0 +1,16 @@
+#ifndef LUMOS_DISKFS_H
+#define LUMOS_DISKFS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define DISKFS_MAX_FILE_SIZE 2048
+#define DISKFS_MAX_NAME 11
+
+int diskfs_init(void);
+int diskfs_format(void);
+int diskfs_save_file(const char *name, const void *data, size_t size);
+int diskfs_delete_file(const char *name);
+int diskfs_is_active(void);
+
+#endif

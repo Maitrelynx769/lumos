@@ -6,6 +6,7 @@
 #include "scheduler.h"
 #include "shell.h"
 #include "../fs/ramfs.h"
+#include "../fs/diskfs.h"
 #include "../drivers/framebuffer.h"
 #include "../ui/server.h"
 #include "../drivers/gdt.h"
@@ -42,9 +43,9 @@ static int wait_for_scheduler(void) {
 void kmain(uint32_t magic, uint32_t information) {
     serial_init();
     vga_init();
-    serial_puts("LUMOS boot: step 4\n");
+    serial_puts("LUMOS boot: step 5\n");
     vga_set_color(0x0F, 0x01);
-    vga_puts("LUMOS / ETAPE 4\n");
+    vga_puts("LUMOS / ETAPE 5\n");
     vga_puts("Long mode 64 bits / Multiboot2\n");
 
     if (magic != MULTIBOOT2_BOOTLOADER_MAGIC) {
@@ -102,6 +103,16 @@ void kmain(uint32_t magic, uint32_t information) {
         halt_cpu();
     }
     serial_puts("RAMFS: self-test OK\n");
+
+    int diskfs_status = diskfs_init();
+    serial_puts("DiskFS: ");
+    if (diskfs_status == 1) {
+        serial_puts("mounted, persistent files loaded\n");
+    } else if (diskfs_status == 0) {
+        serial_puts("no formatted data disk; RAMFS only\n");
+    } else {
+        serial_puts("error; use 'format confirm' to initialize a data disk\n");
+    }
 
     scheduler_init();
     if (scheduler_create_task(idle_task) < 0 || scheduler_create_task(idle_task) < 0) {
@@ -169,8 +180,8 @@ void kmain(uint32_t magic, uint32_t information) {
     vga_puts("VGA text mode: OK\n");
 #endif
 
-    vga_puts("Lumos step 4 is running.\n");
-    serial_puts("Lumos step 4 is running.\n");
+    vga_puts("Lumos step 5 is running.\n");
+    serial_puts("Lumos step 5 is running.\n");
     serial_puts("Keyboard: ready\n");
     shell_run();
 }

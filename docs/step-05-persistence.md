@@ -1,0 +1,125 @@
+# Étape 5 — persistance ATA et DiskFS
+
+## Objectif
+
+Le RAMFS de l’étape 3 perd ses fichiers à l’arrêt de la machine. Cette étape ajoute un petit système de fichiers persistants sur un disque ATA virtuel ou physique. Le noyau sait maintenant **lire un disque au boot**, mais il ne formate et n’écrit dessus que après une commande explicite.
+
+Cette étape reste expérimentale. Elle ne transforme pas Lumos en distribution installable et ne prend pas en charge l’UEFI, AHCI, NVMe ou USB.
+
+## ATA PIO, secteurs et LBA
+
+Un disque dur organise ses données en blocs de 512 octets appelés **secteurs**. En mode LBA28, un secteur est désigné par un numéro linéaire de 28 bits. Le driver `drivers/ata.c` utilise le bus IDE primaire, disque master, et le transfert **PIO** : le CPU lit ou écrit les mots de données dans le port `0x1F0`.
+
+```text
+CPU
+ |
+ | ports d'E/S 0x1F0–0x1F7
+ v
+contrôleur ATA PIO ---- disque
+                       |
+                       +-- IDENTIFY : capacités et nombre de secteurs
+                       +-- lecture LBA28 : 512 octets
+                       +-- écriture LBA28 : 512 octets
+                       +-- CACHE FLUSH : validation de l’écriture
+```
+
+`ata_init` envoie la commande IDENTIFY et vérifie que le disque annonce la prise en charge du LBA. Les fonctions `ata_read_sector` et `ata_write_sector` attendent les états BSY/DRQ, transfèrent 256 mots de 16 bits, puis vérifient les erreurs. L’écriture envoie aussi CACHE FLUSH. Il n’y a pas encore de DMA, d’interruption ATA ou de gestion AHCI.
+
+## Format DiskFS
+
+DiskFS est volontairement petit pour tenir dans les allocateurs existants. Il utilise un superblock, une table de répertoire et des emplacements de données de taille fixe.
+
+```text
+LBA 0       superblock de 512 octets
+            magic "LUMOSFS1", version, nombre de fichiers,
+            nombre maximal de fichiers, début des données,
+            nombre de secteurs par fichier
+
+LBA 1       répertoire de 512 octets
+            16 entrées de 32 octets
+
+LBA 2       données du fichier 0, 4 secteurs = 2048 octets
+LBA 6       données du fichier 1
+...
+LBA 62      données du fichier 15
+LBA 66      fin de la zone DiskFS
+```
+
+Une entrée de répertoire contient :
+
+```text
+nom[12]          nom terminé par NUL, 11 caractères maximum
+first_sector     premier secteur du fichier, en LBA absolu
+sector_count     toujours 4
+size             taille utile en octets, 2048 maximum
+flags            1 si l’entrée est utilisée
+reserved         réservé à zéro
+```
+
+Le disque doit contenir au moins 66 secteurs. Les tests utilisent une image RAW de 1 MiB. Le système est à plat : pas de sous-répertoires, permissions, journalisation ou récupération après coupure pendant une écriture. Les métadonnées sont relues et validées au boot ; un superblock ou un répertoire invalide n’est pas monté automatiquement.
+
+## Montage au boot
+
+L’ordre dans `kernel/main.c` est :
+
+```text
+RAMFS initial + auto-test
+        |
+        v
+ata_init + lecture du superblock
+        |
+        +-- disque absent ou non formaté : conserver le RAMFS initial
+        +-- DiskFS valide : charger ses fichiers dans le RAMFS
+        +-- erreur : afficher un diagnostic et proposer format confirm
+```
+
+Le boot ne fait que des **lectures**. Il ne formate jamais un disque automatiquement. Si un DiskFS valide est présent, ses fichiers remplacent les fichiers initiaux du RAMFS ; sinon `hello.txt`, `readme.txt` et `motd.txt` restent disponibles.
+
+## Commandes du shell
+
+```text
+format confirm             initialise DiskFS et vide le RAMFS
+write hello.txt texte      crée ou remplace un fichier
+cat hello.txt              affiche un fichier
+rm hello.txt               supprime un fichier
+ls                         liste les fichiers du RAMFS
+```
+
+`write` et `rm` mettent aussi le RAMFS à jour. Si DiskFS est actif, ils écrivent également les métadonnées et les données sur le disque. Sans disque formaté, `write` affiche clairement que le fichier est seulement en RAM.
+
+**Attention :** `format confirm` efface la table DiskFS et rend les anciennes données de la zone DiskFS inaccessibles. La commande exige le mot `confirm` pour éviter un formatage accidentel. Ne l’utilisez jamais sur un disque contenant des données que vous voulez conserver. Le formatage ne constitue pas un effacement sécurisé de tout le disque.
+
+## Test QEMU rejouable
+
+```sh
+make test-persistence
+```
+
+Le script `scripts/test-persistence.py` :
+
+1. crée une image RAW jetable de 1 MiB dans `build/` ;
+2. démarre Lumos avec cette image en IDE primaire ;
+3. exécute `format confirm`, puis `write hello.txt persisted-data` ;
+4. arrête QEMU et redémarre avec la **même image** ;
+5. vérifie que `cat hello.txt` retourne encore `persisted-data`.
+
+Le test ne demande aucun accès à un disque de la machine hôte. `make test` exécute aussi ce scénario, en plus des tests graphique, texte, clavier et souris.
+
+Pour lancer manuellement le variant texte avec une image virtuelle :
+
+```sh
+truncate -s 1M build/lumos-data.img
+qemu-system-x86_64 -cdrom build/lumos-text.iso \
+  -drive file=build/lumos-data.img,format=raw,if=ide \
+  -m 128M
+```
+
+Cette commande utilise uniquement le fichier `build/lumos-data.img`. Ne remplacez pas ce fichier par `/dev/sdX` ou une partition réelle avec ce noyau expérimental.
+
+## Limites et prochaines étapes
+
+- ATA PIO primaire master en LBA28 seulement ; pas AHCI, NVMe, USB ou SATA natif.
+- 16 fichiers, noms de 11 caractères maximum, fichiers de 2048 octets maximum.
+- Pas de répertoires, permissions, journal, checksums ou transactions crash-safe.
+- Pas d’installation de Lumos sur le disque de boot ; DiskFS est une zone de données dédiée.
+- Le matériel réel et l’UEFI restent à tester et à implémenter avant une installation sur tour.

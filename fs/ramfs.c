@@ -137,6 +137,18 @@ int ramfs_remove_file(const char *path) {
     return 0;
 }
 
+void ramfs_clear(void) {
+    if (!initialized) {
+        return;
+    }
+    for (size_t index = 0; index < RAMFS_MAX_FILES; ++index) {
+        if (files[index].data != 0) {
+            kfree(files[index].data);
+        }
+    }
+    memset(files, 0, sizeof(files));
+}
+
 int ramfs_read_file(const char *path, struct ramfs_file_info *info) {
     char name[RAMFS_NAME_MAX];
     if (!initialized || info == 0 || normalize_path(path, name) != 0) {
