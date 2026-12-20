@@ -18,6 +18,8 @@ C_SOURCES := \
 	kernel/heap.c \
 	kernel/scheduler.c \
 	kernel/core_dump.c \
+	kernel/accounts.c \
+	kernel/sha256.c \
 	kernel/console.c \
 	kernel/shell.c \
 	kernel/setup.c \
@@ -54,7 +56,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-exceptions test-process test-process-recovery test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb test-high-memory clean
+.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb test-high-memory clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -174,7 +176,7 @@ run-uefi: $(BUILD_DIR)/lumos-uefi.iso
 	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }
 	$(QEMU) $(UEFI_QEMU_ARGS) -cdrom $(BUILD_DIR)/lumos-uefi.iso -m 128M -serial stdio -no-reboot
 
-test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-exceptions test-process test-process-recovery test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb
+test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'GUI: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
 
@@ -189,6 +191,9 @@ test-process: $(BUILD_DIR)/lumos-process.iso
 
 test-process-recovery: $(BUILD_DIR)/lumos-recovery.iso
 	QEMU='$(QEMU)' python3 scripts/test-process-recovery.py $(BUILD_DIR)/lumos-recovery.iso $(BUILD_DIR)/test-process-recovery.log
+
+test-accounts: $(BUILD_DIR)/lumos.iso
+	QEMU='$(QEMU)' python3 scripts/test-accounts.py $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-accounts.log
 
 test-persistence: $(BUILD_DIR)/lumos-text.iso
 	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-persistence

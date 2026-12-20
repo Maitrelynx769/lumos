@@ -4,6 +4,7 @@
 #include "paging.h"
 #include "heap.h"
 #include "scheduler.h"
+#include "accounts.h"
 #include "shell.h"
 #include "../fs/ramfs.h"
 #include "../fs/diskfs.h"
@@ -115,6 +116,12 @@ void kmain(uint32_t magic, uint32_t information) {
     serial_puts("Heap: self-test OK, slab pages=");
     serial_print_decimal(heap_allocated_page_count());
     serial_putc('\n');
+
+    if (accounts_init() != 0 || accounts_self_test() != 0) {
+        serial_puts("Accounts: initialization or self-test failed\n");
+        halt_cpu();
+    }
+    serial_puts("Accounts: self-test OK\n");
 
     if (ramfs_init() != 0) {
         serial_puts("RAMFS: initialization failed\n");

@@ -1,6 +1,7 @@
 #include "shell.h"
 #include "console.h"
 #include "core_dump.h"
+#include "accounts.h"
 #include "heap.h"
 #include "libc.h"
 #include "physical_memory.h"
@@ -15,6 +16,11 @@
 
 #define SHELL_LINE_MAX 128
 #define SHELL_PROMPT "lumos> "
+
+static int login_state;
+static size_t login_input_length;
+static char login_username[ACCOUNT_NAME_MAX];
+static char login_password[ACCOUNT_PASSWORD_MAX + 1];
 
 static char *skip_spaces(char *string) {
     while (*string == ' ' || *string == '\t') {
@@ -38,6 +44,10 @@ static void print_help(void) {
         "  echo <text>    print text\n"
         "  ps             list kernel tasks\n"
         "  coredump       show last process fault\n"
+        "  login          log in with username and password\n"
+        "  logout         return to the guest account\n"
+        "  whoami         show current user and IDs\n"
+        "  groups         list current groups\n"
         "  meminfo        show memory information\n"
         "  setup          configure display, keyboard and disk installation help\n"
         "  cat <file>     print a RAMFS file\n"
@@ -92,6 +102,31 @@ static void print_core_dump(void) {
     console_print_decimal(entry.process_id);
     console_puts(" restarts=");
     console_print_decimal(entry.restart_count);
+    console_putc('\n');
+}
+
+static void print_whoami(void) {
+    console_puts(accounts_current_name());
+    console_puts(" (uid=");
+    console_print_decimal(accounts_current_uid());
+    console_puts(", gid=");
+    console_print_decimal(accounts_current_gid());
+    console_puts(")\n");
+}
+
+static void print_groups(void) {
+    uint32_t gids[8];
+    size_t count = accounts_current_groups(gids, 8);
+    if (count == 0) {
+        console_puts("(none)\n");
+        return;
+    }
+    for (size_t index = 0; index < count && index < 8; ++index) {
+        if (index != 0) {
+            console_putc(' ');
+        }
+        console_puts(accounts_group_name(gids[index]));
+    }
     console_putc('\n');
 }
 
@@ -287,6 +322,21 @@ static void shell_execute(char *line) {
         print_tasks();
     } else if (strcmp(command, "coredump") == 0) {
         print_core_dump();
+    } else if (strcmp(command, "login") == 0) {
+        if (*args != '\0') {
+            console_puts("usage: login\n");
+        } else {
+            login_state = 1;
+            login_input_length = 0;
+            console_puts("Username: ");
+        }
+    } else if (strcmp(command, "logout") == 0) {
+        accounts_logout();
+        console_puts("Logged out\n");
+    } else if (strcmp(command, "whoami") == 0) {
+        print_whoami();
+    } else if (strcmp(command, "groups") == 0) {
+        print_groups();
     } else if (strcmp(command, "meminfo") == 0) {
         print_meminfo();
     } else if (strcmp(command, "cat") == 0) {
@@ -356,12 +406,60 @@ void shell_run(void) {
             __asm__ volatile("hlt");
             continue;
         }
+        if (login_state != 0) {
+            if (character == '\n' || character == '\r') {
+                console_putc('\n');
+                line[login_input_length] = '\0';
+                if (login_state == 1) {
+                    if (login_input_length == 0 || login_input_length >= ACCOUNT_NAME_MAX) {
+                        login_state = 0;
+                        console_puts("Login failed\n");
+                        console_puts(SHELL_PROMPT);
+                    } else {
+                        memcpy(login_username, line, login_input_length + 1);
+                        login_state = 2;
+                        console_puts("Password: ");
+                    }
+                } else {
+                    if (login_input_length > ACCOUNT_PASSWORD_MAX) {
+                        console_puts("Login failed\n");
+                    } else {
+                        memcpy(login_password, line, login_input_length + 1);
+                        if (accounts_login(login_username, login_password) == 0) {
+                            console_puts("Login successful\n");
+                        } else {
+                            console_puts("Login failed\n");
+                        }
+                    }
+                    memset(login_password, 0, sizeof(login_password));
+                    login_state = 0;
+                    console_puts(SHELL_PROMPT);
+                }
+                login_input_length = 0;
+            } else if (character == '\b') {
+                if (login_input_length > 0) {
+                    --login_input_length;
+                    if (login_state == 1) {
+                        console_puts("\b \b");
+                    }
+                }
+            } else if (character >= 32 && character <= 126 &&
+                       login_input_length + 1 < SHELL_LINE_MAX) {
+                line[login_input_length++] = (char)character;
+                if (login_state == 1) {
+                    console_putc((char)character);
+                }
+            }
+            continue;
+        }
         if (character == '\n' || character == '\r') {
             console_putc('\n');
             line[length] = '\0';
             shell_execute(line);
             length = 0;
-            console_puts(SHELL_PROMPT);
+            if (login_state == 0) {
+                console_puts(SHELL_PROMPT);
+            }
         } else if (character == '\b') {
             if (length > 0) {
                 --length;
