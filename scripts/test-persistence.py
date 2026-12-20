@@ -101,15 +101,19 @@ def stop_qemu(process, connection):
 
 
 def main():
-    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] not in ("ahci", "nvme", "nvme4k")):
-        print("usage: test-persistence.py IMAGE WORK_PREFIX [ahci|nvme|nvme4k]", file=sys.stderr)
+    if (len(sys.argv) not in (3, 4, 5) or
+            (len(sys.argv) >= 4 and sys.argv[3] not in ("ahci", "nvme", "nvme4k")) or
+            (len(sys.argv) == 5 and sys.argv[4] != "recover")):
+        print("usage: test-persistence.py IMAGE WORK_PREFIX [ahci|nvme|nvme4k] [recover]", file=sys.stderr)
         return 2
-    backend = sys.argv[3] if len(sys.argv) == 4 else ""
+    backend = sys.argv[3] if len(sys.argv) >= 4 else ""
+    recover = len(sys.argv) == 5
     image = os.path.abspath(sys.argv[1])
     prefix = os.path.abspath(sys.argv[2])
     disk = prefix + ".img"
     first_log = prefix + "-first.log"
     second_log = prefix + "-second.log"
+    recovery_log = prefix + "-recovery.log"
     with open(disk, "wb") as stream:
         stream.truncate(1024 * 1024)
     qemu = os.environ.get("QEMU", "qemu-system-x86_64")
@@ -136,11 +140,26 @@ def main():
             wait_for(second_log, "hello.txt")
         finally:
             stop_qemu(process, connection)
-        print((backend.upper() if backend else "ATA") + " disk persistence across reboot: OK")
+
+        if recover:
+            with open(disk, "r+b") as stream:
+                stream.seek(0)
+                stream.write(b"X")
+            process, connection = start_qemu(qemu, image, disk, recovery_log, backend)
+            try:
+                wait_for(recovery_log, "DiskFS: mounted, persistent files loaded")
+                wait_for(recovery_log, "lumos> ")
+                send_text(connection, "cat hello.txt\n")
+                wait_for(recovery_log, "\npersisted-data\n")
+            finally:
+                stop_qemu(process, connection)
+            print("Metadata recovery after primary corruption: OK")
+        else:
+            print((backend.upper() if backend else "ATA") + " disk persistence across reboot: OK")
         return 0
     except Exception as error:
         print("Disk persistence test failed: " + str(error), file=sys.stderr)
-        for path in (first_log, second_log):
+        for path in (first_log, second_log, recovery_log):
             output = read_log(path)
             if output:
                 print(output, file=sys.stderr)

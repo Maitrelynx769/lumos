@@ -43,7 +43,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso usb run run-headless run-text test test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-usb test-high-memory clean
+.PHONY: all kernel text-kernel iso usb run run-headless run-text test test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-usb test-high-memory clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -97,7 +97,7 @@ run-headless: $(BUILD_DIR)/lumos.iso
 run-text: $(BUILD_DIR)/lumos-text.iso
 	$(QEMU) -cdrom $(BUILD_DIR)/lumos-text.iso -m 128M -serial stdio -no-reboot
 
-test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-usb
+test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-usb
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'GUI: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
 
@@ -115,6 +115,9 @@ test-nvme: $(BUILD_DIR)/lumos-text.iso
 
 test-nvme-4k: $(BUILD_DIR)/lumos-text.iso
 	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-nvme-4k nvme4k
+
+test-recovery: $(BUILD_DIR)/lumos-text.iso
+	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-recovery ahci recover
 
 test-usb: $(BUILD_DIR)/lumos-usb.img
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-usb.img $(BUILD_DIR)/test-usb.log 'GUI: OK' disk

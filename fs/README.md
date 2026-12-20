@@ -12,6 +12,6 @@ Le RAMFS ne gère pas les sous-répertoires ni les permissions. Voir [les concep
 
 `diskfs.c` ajoute une persistance expérimentale via la couche de blocs, qui prend en charge ATA PIO primaire master, un port SATA/AHCI et NVMe NSID 1 avec secteurs natifs de 512 octets ou 4 Kio émulés en secteurs de 512 octets. Au boot, le noyau lit le superblock et le répertoire ; si DiskFS est valide, ses fichiers sont chargés dans le RAMFS. Sans disque formaté, le RAMFS initial reste disponible et aucune écriture disque n’a lieu.
 
-Le format utilise un superblock au LBA 0, 16 entrées de répertoire au LBA 1 et quatre secteurs de données par fichier. Les noms sont limités à 11 caractères et les fichiers à 2048 octets. Voir [les concepts et le schéma de l’étape 5](../docs/step-05-persistence.md).
+Le format utilise un superblock au LBA 0, 16 entrées de répertoire au LBA 1 et quatre secteurs de données par fichier. Les métadonnées ont des CRC32, une sequence et des copies de secours aux LBA 66/67 ; le formatage exige 68 secteurs, tandis que les anciennes images de 66 secteurs restent montables. Les noms sont limités à 11 caractères et les fichiers à 2048 octets. Voir [les concepts et le schéma de l’étape 5](../docs/step-05-persistence.md).
 
 La commande `format confirm` est obligatoire pour initialiser le disque. Elle efface la table DiskFS et ne doit jamais être utilisée sur un disque contenant des données à conserver. Les commandes `write` et `rm` synchronisent le RAMFS avec DiskFS lorsque celui-ci est actif.

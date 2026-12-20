@@ -56,6 +56,7 @@ Le noyau a été validé dans QEMU, y compris avec un contrôleur SATA/AHCI. Il 
 - Driver ATA PIO pour le disque IDE primaire master, avec IDENTIFY, LBA28, lecture/écriture de secteurs de 512 octets et cache flush.
 - DiskFS avec superblock, 16 entrées de répertoire et fichiers de 2048 octets maximum.
 - Chargement des fichiers persistants au boot lorsque le disque est déjà formaté ; aucune écriture automatique au boot.
+- CRC32 des métadonnées, sequence de version et copies de secours aux LBA 66/67 avec récupération après corruption.
 - Commandes shell `write`, `rm` et `format confirm` ; sans disque formaté, les fichiers restent en RAM.
 - Test QEMU complet : formatage sur une image RAW jetable, écriture, redémarrage et relecture du fichier.
 
@@ -149,12 +150,13 @@ make test-persistence
 make test-ahci
 make test-nvme
 make test-nvme-4k
+make test-recovery
 make test-usb
 make test-high-memory
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 
@@ -202,7 +204,7 @@ VGA text mode: OK
 - Les grandes pages de 2 MiB existantes ne sont pas encore divisées en pages 4 Kio ; le mapping 4 Kio est testé sur une adresse libre.
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
-- Le RAMFS et DiskFS sont à plat : pas de sous-répertoires ni de permissions. DiskFS est limité à 16 fichiers de 2048 octets, sans journal ni protection contre une coupure pendant une écriture.
+- Le RAMFS et DiskFS sont à plat : pas de sous-répertoires ni de permissions. DiskFS est limité à 16 fichiers de 2048 octets ; ses métadonnées ont CRC32 et copies de secours, mais les écritures de données ne sont pas journalisées ni atomiques.
 - Les backends disque sont ATA PIO primaire master, un port AHCI et NVMe NSID 1 (512 octets natifs, 4 Kio émulé) ; autres formats, BAR haut, NCQ, USB/SD et l’installation sur le disque de boot restent à faire.
 - Le bureau graphique est minimal : pas de composition, de redimensionnement ou de gestion avancée des fenêtres.
 - L’horloge graphique affiche l’uptime PIT, pas une heure temps réel ; la résolution minimale acceptée est 800×600.

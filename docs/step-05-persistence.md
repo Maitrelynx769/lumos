@@ -34,6 +34,7 @@ LBA 0       superblock de 512 octets
             magic "LUMOSFS1", version, nombre de fichiers,
             nombre maximal de fichiers, début des données,
             nombre de secteurs par fichier
+            checksum CRC32 et sequence pour choisir la métadonnée valide la plus récente
 
 LBA 1       répertoire de 512 octets
             16 entrées de 32 octets
@@ -42,7 +43,9 @@ LBA 2       données du fichier 0, 4 secteurs = 2048 octets
 LBA 6       données du fichier 1
 ...
 LBA 62      données du fichier 15
-LBA 66      fin de la zone DiskFS
+LBA 66      copie de secours du superblock
+LBA 67      copie de secours du répertoire
+LBA 68      fin de la zone réservée DiskFS
 ```
 
 Une entrée de répertoire contient :
@@ -53,10 +56,14 @@ first_sector     premier secteur du fichier, en LBA absolu
 sector_count     toujours 4
 size             taille utile en octets, 2048 maximum
 flags            1 si l’entrée est utilisée
-reserved         réservé à zéro
+reserved         CRC32 de l’entrée, ou zéro pour une ancienne image compatible
 ```
 
-Le disque doit contenir au moins 66 secteurs. Les tests utilisent une image RAW de 1 MiB. Le système est à plat : pas de sous-répertoires, permissions, journalisation ou récupération après coupure pendant une écriture. Les métadonnées sont relues et validées au boot ; un superblock ou un répertoire invalide n’est pas monté automatiquement.
+Le montage accepte un disque d’au moins 66 secteurs pour rester compatible avec les anciennes images. Le formatage exige 68 secteurs afin d’écrire les copies de secours aux LBA 66 et 67. Les tests utilisent une image RAW de 1 MiB.
+
+Le superblock et chaque entrée utilisée portent un CRC32. Une sequence identifie la version des métadonnées. Au boot, DiskFS valide les copies principale et de secours et charge la version valide la plus récente. Si la copie principale est corrompue, la copie de secours peut être utilisée sans écrire sur le disque pendant le montage. Les anciennes entrées avec un checksum nul restent acceptées pour la compatibilité.
+
+Le système reste à plat : pas de sous-répertoires ou de permissions. Les copies de métadonnées améliorent la récupération, mais les écritures de données ne sont pas journalisées ni atomiques.
 
 ## Montage au boot
 
@@ -66,7 +73,7 @@ L’ordre dans `kernel/main.c` est :
 RAMFS initial + auto-test
         |
         v
-ata_init + lecture du superblock
+block_init + lecture des copies de métadonnées
         |
         +-- disque absent ou non formaté : conserver le RAMFS initial
         +-- DiskFS valide : charger ses fichiers dans le RAMFS
@@ -105,6 +112,12 @@ Le script `scripts/test-persistence.py` :
 
 Le test ne demande aucun accès à un disque de la machine hôte. `make test` exécute aussi ce scénario, en plus des tests graphique, texte, clavier et souris.
 
+```sh
+make test-recovery
+```
+
+Ce test corrompt ensuite le superblock principal de l’image, redémarre QEMU et vérifie que la copie de secours charge le répertoire et que `hello.txt` reste lisible. Le message attendu est `Metadata recovery after primary corruption: OK`.
+
 Pour lancer manuellement le variant texte avec une image virtuelle :
 
 ```sh
@@ -120,6 +133,6 @@ Cette commande utilise uniquement le fichier `build/lumos-data.img`. Ne remplace
 
 - À cette étape, ATA PIO primaire master en LBA28 seulement ; AHCI est ajouté dans l’étape 6, tandis que NVMe et USB restent absents.
 - 16 fichiers, noms de 11 caractères maximum, fichiers de 2048 octets maximum.
-- Pas de répertoires, permissions, journal, checksums ou transactions crash-safe.
+- Pas de répertoires, permissions, journal de données ou transactions crash-safe complètes ; seules les métadonnées ont CRC32 et copies de secours.
 - Pas d’installation de Lumos sur le disque de boot ; DiskFS est une zone de données dédiée.
 - Le matériel réel et l’UEFI restent à tester et à implémenter avant une installation sur tour.

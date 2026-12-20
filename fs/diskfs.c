@@ -9,6 +9,9 @@
 #define DISKFS_FILE_SECTORS 4
 #define DISKFS_DATA_START 2
 #define DISKFS_MIN_SECTORS (DISKFS_DATA_START + DISKFS_MAX_FILES * DISKFS_FILE_SECTORS)
+#define DISKFS_BACKUP_SUPERBLOCK_LBA 66
+#define DISKFS_BACKUP_DIRECTORY_LBA 67
+#define DISKFS_BACKUP_MIN_SECTORS 68
 #define DISKFS_ENTRY_USED 1
 
 struct diskfs_superblock {
@@ -18,7 +21,9 @@ struct diskfs_superblock {
     uint32_t max_files;
     uint32_t data_start;
     uint32_t sectors_per_file;
-    uint8_t reserved[484];
+    uint32_t checksum;
+    uint32_t sequence;
+    uint8_t reserved[476];
 } __attribute__((packed));
 
 struct diskfs_entry {
@@ -41,11 +46,36 @@ _Static_assert(sizeof(struct diskfs_directory) == BLOCK_SECTOR_SIZE,
 
 static struct diskfs_superblock superblock;
 static struct diskfs_directory directory;
+static struct diskfs_superblock backup_superblock;
+static struct diskfs_directory backup_directory;
 static uint8_t sector_buffer[BLOCK_SECTOR_SIZE];
 static int block_ready;
+static int backup_ready;
 static int active;
 
 static const uint8_t diskfs_magic[8] = {'L', 'U', 'M', 'O', 'S', 'F', 'S', '1'};
+
+static uint32_t metadata_crc32(const void *data, size_t size) {
+    const uint8_t *bytes = data;
+    uint32_t crc = 0xFFFFFFFFU;
+    for (size_t index = 0; index < size; ++index) {
+        crc ^= bytes[index];
+        for (int bit = 0; bit < 8; ++bit) {
+            crc = (crc >> 1) ^ (0xEDB88320U & (uint32_t)-(int32_t)(crc & 1U));
+        }
+    }
+    return crc ^ 0xFFFFFFFFU;
+}
+
+static void update_metadata_checksums(void) {
+    for (size_t index = 0; index < DISKFS_MAX_FILES; ++index) {
+        struct diskfs_entry *entry = &directory.entries[index];
+        if (entry->flags == DISKFS_ENTRY_USED) {
+            entry->reserved = metadata_crc32(entry, 28);
+        }
+    }
+    superblock.checksum = metadata_crc32(&superblock, 28);
+}
 
 static int normalize_name(const char *path, char name[12]) {
     if (path == 0) {
@@ -95,26 +125,55 @@ static int valid_superblock(const struct diskfs_superblock *value) {
             return 0;
         }
     }
-    return value->version == DISKFS_VERSION && value->entry_count <= DISKFS_MAX_FILES &&
-           value->max_files == DISKFS_MAX_FILES && value->data_start == DISKFS_DATA_START &&
-           value->sectors_per_file == DISKFS_FILE_SECTORS;
+    if (value->version != DISKFS_VERSION || value->entry_count > DISKFS_MAX_FILES ||
+        value->max_files != DISKFS_MAX_FILES || value->data_start != DISKFS_DATA_START ||
+        value->sectors_per_file != DISKFS_FILE_SECTORS) {
+        return 0;
+    }
+    return value->checksum == 0 || value->checksum == metadata_crc32(value, 28);
 }
 
-static int validate_directory(void) {
+static int has_diskfs_magic(const struct diskfs_superblock *value) {
+    for (size_t index = 0; index < sizeof(diskfs_magic); ++index) {
+        if (value->magic[index] != diskfs_magic[index]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int validate_directory(const struct diskfs_superblock *sb,
+                              const struct diskfs_directory *dir) {
     uint32_t count = 0;
     for (size_t index = 0; index < DISKFS_MAX_FILES; ++index) {
-        const struct diskfs_entry *entry = &directory.entries[index];
+        const struct diskfs_entry *entry = &dir->entries[index];
         if (entry->flags == 0) {
             continue;
         }
         if (entry->flags != DISKFS_ENTRY_USED || !valid_entry_name(entry->name) ||
             entry->first_sector != DISKFS_DATA_START + index * DISKFS_FILE_SECTORS ||
-            entry->sector_count != DISKFS_FILE_SECTORS || entry->size > DISKFS_MAX_FILE_SIZE) {
+            entry->sector_count != DISKFS_FILE_SECTORS || entry->size > DISKFS_MAX_FILE_SIZE ||
+            (entry->reserved != 0 && entry->reserved != metadata_crc32(entry, 28))) {
             return -1;
         }
         ++count;
     }
-    return count == superblock.entry_count ? 0 : -1;
+    return count == sb->entry_count ? 0 : -1;
+}
+
+static int read_metadata(uint32_t sb_lba, uint32_t directory_lba,
+                         struct diskfs_superblock *sb, struct diskfs_directory *dir) {
+    if (block_read_sector(sb_lba, sb) != 0) {
+        return -1;
+    }
+    if (!has_diskfs_magic(sb)) {
+        return 0;
+    }
+    if (block_read_sector(directory_lba, dir) != 0 || !valid_superblock(sb) ||
+        validate_directory(sb, dir) != 0) {
+        return -1;
+    }
+    return 1;
 }
 
 static struct diskfs_entry *find_entry(const char *name) {
@@ -128,6 +187,13 @@ static struct diskfs_entry *find_entry(const char *name) {
 }
 
 static int sync_metadata(void) {
+    ++superblock.sequence;
+    update_metadata_checksums();
+    if (backup_ready &&
+        (block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &superblock) != 0 ||
+         block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &directory) != 0)) {
+        return -1;
+    }
     if (block_write_sector(1, &directory) != 0) {
         return -1;
     }
@@ -135,7 +201,7 @@ static int sync_metadata(void) {
 }
 
 static int load_files(void) {
-    if (validate_directory() != 0) {
+    if (validate_directory(&superblock, &directory) != 0) {
         return -1;
     }
     ramfs_clear();
@@ -179,21 +245,31 @@ static int load_files(void) {
 int diskfs_init(void) {
     active = 0;
     block_ready = 0;
+    backup_ready = 0;
     if (block_init() != 0) {
         return 0;
     }
     block_ready = 1;
-    if (block_sector_count() < DISKFS_MIN_SECTORS) {
+    uint32_t sector_total = block_sector_count();
+    if (sector_total < DISKFS_MIN_SECTORS) {
         return -1;
     }
-    if (block_read_sector(0, &superblock) != 0) {
+    backup_ready = sector_total >= DISKFS_BACKUP_MIN_SECTORS;
+    int primary = read_metadata(0, 1, &superblock, &directory);
+    int backup = 0;
+    if (backup_ready) {
+        backup = read_metadata(DISKFS_BACKUP_SUPERBLOCK_LBA, DISKFS_BACKUP_DIRECTORY_LBA,
+                               &backup_superblock, &backup_directory);
+    }
+    if (primary != 1 && backup != 1) {
+        if (primary == 0 && backup == 0) {
+            return 0;
+        }
         return -1;
     }
-    if (!valid_superblock(&superblock)) {
-        return 0;
-    }
-    if (block_read_sector(1, &directory) != 0 || validate_directory() != 0) {
-        return -1;
+    if (backup == 1 && (primary != 1 || backup_superblock.sequence > superblock.sequence)) {
+        superblock = backup_superblock;
+        directory = backup_directory;
     }
     active = 1;
     if (load_files() != 0) {
@@ -204,9 +280,10 @@ int diskfs_init(void) {
 }
 
 int diskfs_format(void) {
-    if (!block_ready || block_sector_count() < DISKFS_MIN_SECTORS) {
+    if (!block_ready || block_sector_count() < DISKFS_BACKUP_MIN_SECTORS) {
         return -1;
     }
+    backup_ready = 1;
     memset(&superblock, 0, sizeof(superblock));
     memcpy(superblock.magic, diskfs_magic, sizeof(diskfs_magic));
     superblock.version = DISKFS_VERSION;
@@ -214,8 +291,12 @@ int diskfs_format(void) {
     superblock.max_files = DISKFS_MAX_FILES;
     superblock.data_start = DISKFS_DATA_START;
     superblock.sectors_per_file = DISKFS_FILE_SECTORS;
+    superblock.sequence = 1;
     memset(&directory, 0, sizeof(directory));
-    if (block_write_sector(0, &superblock) != 0 || block_write_sector(1, &directory) != 0) {
+    update_metadata_checksums();
+    if (block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &superblock) != 0 ||
+        block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &directory) != 0 ||
+        block_write_sector(0, &superblock) != 0 || block_write_sector(1, &directory) != 0) {
         active = 0;
         return -1;
     }
