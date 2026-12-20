@@ -1,4 +1,5 @@
 #include "scheduler.h"
+#include "core_dump.h"
 #include "physical_memory.h"
 #include "paging.h"
 #include "libc.h"
@@ -7,10 +8,12 @@
 _Static_assert(sizeof(struct interrupt_frame) == 176, "unexpected interrupt frame layout");
 
 #define MAX_TASKS 4
+#define MAX_PROCESS_RESTARTS 3
 
 enum task_state {
     TASK_READY,
-    TASK_RUNNING
+    TASK_RUNNING,
+    TASK_ZOMBIE
 };
 
 struct task {
@@ -23,6 +26,7 @@ struct task {
     volatile uint64_t runs;
     enum task_state state;
     int user_mode;
+    uint32_t restart_count;
 };
 
 static struct task tasks[MAX_TASKS];
@@ -136,10 +140,19 @@ void scheduler_handle_interrupt(struct interrupt_frame *frame) {
     struct task *previous = current;
     previous->context = *frame;
     previous->stack_pointer = (uint64_t)(uintptr_t)(frame + 1);
-    previous->state = TASK_READY;
+    if (previous->state != TASK_ZOMBIE) {
+        previous->state = TASK_READY;
+    }
 
     size_t previous_index = (size_t)(previous - tasks);
-    struct task *next = &tasks[(previous_index + 1) % task_count];
+    size_t next_index = previous_index;
+    do {
+        next_index = (next_index + 1) % task_count;
+    } while (tasks[next_index].state == TASK_ZOMBIE && next_index != previous_index);
+    struct task *next = &tasks[next_index];
+    if (next->state == TASK_ZOMBIE) {
+        next = &tasks[0];
+    }
     next->state = TASK_RUNNING;
     gdt_set_kernel_stack(next->stack_pointer);
     if (next->cr3 != current_cr3) {
@@ -155,6 +168,34 @@ void scheduler_handle_interrupt(struct interrupt_frame *frame) {
     __asm__ volatile("" : : : "memory");
 }
 
+int scheduler_handle_user_fault(struct interrupt_frame *frame, uint64_t cr2) {
+    if (!running || current == 0 || !current->user_mode || frame == 0 || (frame->cs & 3) != 3) {
+        return 0;
+    }
+    size_t process_id = (size_t)(current - tasks);
+    core_dump_record(frame, cr2, process_id, current->restart_count);
+    if (current->restart_count < MAX_PROCESS_RESTARTS) {
+        memset((void *)(uintptr_t)current->user_stack_physical, 0, PHYSICAL_PAGE_SIZE);
+        ++current->restart_count;
+        current->stack_pointer = (uint64_t)(uintptr_t)(frame + 1);
+        struct interrupt_frame *restart_frame =
+            (struct interrupt_frame *)(uintptr_t)(current->stack_pointer - sizeof(current->context));
+        memset(restart_frame, 0, sizeof(*restart_frame));
+        restart_frame->rip = PAGING_USER_REGION_BASE;
+        restart_frame->cs = GDT_USER_CODE_SELECTOR;
+        restart_frame->rflags = 0x202;
+        restart_frame->rsp = PAGING_USER_REGION_BASE + PHYSICAL_PAGE_SIZE;
+        restart_frame->ss = GDT_USER_DATA_SELECTOR;
+        current->context = *restart_frame;
+        current->state = TASK_RUNNING;
+        scheduler_resume_frame = (uint64_t)(uintptr_t)restart_frame;
+        return 1;
+    }
+    current->state = TASK_ZOMBIE;
+    scheduler_handle_interrupt(frame);
+    return 2;
+}
+
 size_t scheduler_task_count(void) {
     return task_count;
 }
@@ -164,6 +205,13 @@ int scheduler_task_is_running(size_t index) {
         return 0;
     }
     return tasks[index].state == TASK_RUNNING;
+}
+
+int scheduler_task_is_zombie(size_t index) {
+    if (index >= task_count) {
+        return 0;
+    }
+    return tasks[index].state == TASK_ZOMBIE;
 }
 
 uint64_t scheduler_task_runs(size_t index) {

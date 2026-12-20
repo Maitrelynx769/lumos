@@ -88,7 +88,7 @@ isr_handler(struct interrupt_frame *)
 iretq
 ```
 
-Les exceptions qui fournissent déjà un error code ne doivent pas en ajouter un second. Les stubs gèrent cette différence. Le handler traite `int3` comme un auto-test non fatal et envoie un EOI pour les IRQ. Les exceptions fatales affichent `KERNEL EXCEPTION`, le vecteur, le code d’erreur, `CR2` pour une page fault et `RIP` sur la sortie série et le VGA texte, puis s’arrêtent explicitement. La récupération d’un processus fautif reste à implémenter avec l’isolation des processus.
+Les exceptions qui fournissent déjà un error code ne doivent pas en ajouter un second. Les stubs gèrent cette différence. Le handler traite `int3` comme un auto-test non fatal et envoie un EOI pour les IRQ. Les fautes venant d’un processus utilisateur sont enregistrées dans un core dump en mémoire puis gérées par le scheduler. Les exceptions fatales du noyau affichent `KERNEL EXCEPTION`, le vecteur, le code d’erreur, `CR2` pour une page fault et `RIP` sur la sortie série et le VGA texte, puis s’arrêtent explicitement.
 
 Le PIC est remappé pour éviter les collisions avec les exceptions CPU :
 

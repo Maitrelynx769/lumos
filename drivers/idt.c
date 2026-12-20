@@ -96,6 +96,16 @@ void isr_handler(struct interrupt_frame *frame) {
     if (frame->vector == 14) {
         __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
     }
+    int recovery = scheduler_handle_user_fault(frame, cr2);
+    if (recovery != 0) {
+        exception_puts("\nPROCESS FAULT HANDLED\n");
+        if (recovery == 2) {
+            exception_puts("watchdog stopped faulty process\n");
+        } else {
+            exception_puts("process restarted\n");
+        }
+        return;
+    }
     exception_puts("\nKERNEL EXCEPTION\n");
     exception_puts("vector=");
     exception_print_decimal(frame->vector);

@@ -148,7 +148,14 @@ void kmain(uint32_t magic, uint32_t information) {
         halt_cpu();
     }
 #ifdef LUMOS_PROCESS_TEST
+#ifdef LUMOS_RECOVERY_TEST
+    static const uint8_t user_code[] = {
+        0x48, 0xB8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+        0x48, 0x8B, 0x00, 0xF3, 0x90, 0xEB, 0xFC
+    };
+#else
     static const uint8_t user_code[] = {0xF3, 0x90, 0xEB, 0xFC};
+#endif
     if (scheduler_create_user_task(user_code, sizeof(user_code)) < 0) {
         serial_puts("Process: user task creation failed\n");
         halt_cpu();

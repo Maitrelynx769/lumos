@@ -141,7 +141,7 @@ Cette distinction est importante : dans GRUB, la présence d’un tag framebuffe
 
 L’étape 3 ajoute un TSS et des sélecteurs de code/données utilisateur. Chaque processus dispose de sa propre PML4, clonée depuis la table noyau, et d’une région utilisateur de 2 Mio à `0x0000008000000000`. Le scheduler change de `CR3` et de pile noyau TSS lors d’un changement de contexte. L’auto-test `paging_process_self_test` mappe la même adresse virtuelle vers deux pages physiques différentes et vérifie que chaque `CR3` lit sa propre valeur. Le test QEMU `make test-process` observe ensuite une tâche avec `CPL=3` et un `RIP` dans cette région.
 
-Le shell et les tâches Idle existantes restent en contexte noyau. Il n’y a pas encore de chargeur ELF, d’appels système utilisateur ou de récupération automatique d’un processus fautif ; la région utilisateur est limitée à 2 Mio pour cette étape.
+Le shell et les tâches Idle existantes restent en contexte noyau. L’étape 4 ajoute un core dump volatile avec `coredump`, trois redémarrages en place d’un processus utilisateur fautif puis l’arrêt de ce processus par watchdog. Le redémarrage réinitialise la pile utilisateur sans changer de `CR3` ; les ressources du processus zombie restent réservées jusqu’au reboot. Il n’y a pas encore de chargeur ELF, d’appels système utilisateur ni de core dump persistant ; la région utilisateur est limitée à 2 Mio.
 
 ## Frontières futures
 

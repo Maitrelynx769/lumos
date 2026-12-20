@@ -1,5 +1,6 @@
 #include "shell.h"
 #include "console.h"
+#include "core_dump.h"
 #include "heap.h"
 #include "libc.h"
 #include "physical_memory.h"
@@ -36,6 +37,7 @@ static void print_help(void) {
         "  clear          clear the screen\n"
         "  echo <text>    print text\n"
         "  ps             list kernel tasks\n"
+        "  coredump       show last process fault\n"
         "  meminfo        show memory information\n"
         "  setup          configure display, keyboard and disk installation help\n"
         "  cat <file>     print a RAMFS file\n"
@@ -53,11 +55,44 @@ static void print_tasks(void) {
     for (size_t index = 0; index < scheduler_task_count(); ++index) {
         console_print_decimal(index);
         console_puts("  ");
-        console_puts(scheduler_task_is_running(index) ? "RUNNING" : "READY");
+        console_puts(scheduler_task_is_running(index) ? "RUNNING" :
+                     scheduler_task_is_zombie(index) ? "ZOMBIE" : "READY");
         console_putc(' ');
         console_print_decimal(scheduler_task_runs(index));
         console_putc('\n');
     }
+}
+
+static void print_hex_value(uint64_t value) {
+    char buffer[17];
+    print_hexadecimal(buffer, value);
+    console_puts(buffer);
+}
+
+static void print_core_dump(void) {
+    struct core_dump_entry entry;
+    console_puts("Fault count: ");
+    console_print_decimal(core_dump_count());
+    console_putc('\n');
+    if (core_dump_last(&entry) != 0) {
+        console_puts("coredump: no fault recorded\n");
+        return;
+    }
+    console_puts("vector=");
+    console_print_decimal(entry.vector);
+    console_puts(" error=0x");
+    print_hex_value(entry.error_code);
+    console_puts(" CR2=0x");
+    print_hex_value(entry.cr2);
+    console_puts(" RIP=0x");
+    print_hex_value(entry.rip);
+    console_puts(" RSP=0x");
+    print_hex_value(entry.rsp);
+    console_puts(" process=");
+    console_print_decimal(entry.process_id);
+    console_puts(" restarts=");
+    console_print_decimal(entry.restart_count);
+    console_putc('\n');
 }
 
 static void print_meminfo(void) {
@@ -250,6 +285,8 @@ static void shell_execute(char *line) {
         console_putc('\n');
     } else if (strcmp(command, "ps") == 0) {
         print_tasks();
+    } else if (strcmp(command, "coredump") == 0) {
+        print_core_dump();
     } else if (strcmp(command, "meminfo") == 0) {
         print_meminfo();
     } else if (strcmp(command, "cat") == 0) {
