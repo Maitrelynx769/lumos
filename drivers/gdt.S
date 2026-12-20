@@ -17,4 +17,10 @@ gdt_flush:
 .Lflush:
     ret
 .size gdt_flush, .-gdt_flush
+.globl gdt_load_tss
+.type gdt_load_tss, @function
+gdt_load_tss:
+    ltr di
+    ret
+.size gdt_load_tss, .-gdt_load_tss
 .section .note.GNU-stack,"",@progbits

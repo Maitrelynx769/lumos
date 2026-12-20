@@ -99,6 +99,13 @@ void kmain(uint32_t magic, uint32_t information) {
     serial_puts("Paging: high memory access=");
     serial_print_decimal(paging_high_memory_tested() ? 1 : 0);
     serial_putc('\n');
+#ifdef LUMOS_PROCESS_TEST
+    if (paging_process_self_test() != 0) {
+        serial_puts("Paging: process isolation self-test failed\n");
+        halt_cpu();
+    }
+    serial_puts("Paging: process isolation self-test OK\n");
+#endif
 
     heap_init();
     if (heap_self_test() != 0) {
@@ -140,6 +147,14 @@ void kmain(uint32_t magic, uint32_t information) {
         serial_puts("Scheduler: task creation failed\n");
         halt_cpu();
     }
+#ifdef LUMOS_PROCESS_TEST
+    static const uint8_t user_code[] = {0xF3, 0x90, 0xEB, 0xFC};
+    if (scheduler_create_user_task(user_code, sizeof(user_code)) < 0) {
+        serial_puts("Process: user task creation failed\n");
+        halt_cpu();
+    }
+    serial_puts("Process: user task created\n");
+#endif
     keyboard_init();
     if (timer_init(100) != 0) {
         serial_puts("Timer: initialization failed\n");

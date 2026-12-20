@@ -44,6 +44,7 @@ OBJECTS := $(C_OBJECTS) $(ASM_OBJECTS)
 COMMON_OBJECTS := $(filter-out $(BUILD_DIR)/kernel/main.o $(BUILD_DIR)/asm/kernel/entry.o,$(OBJECTS))
 TEXT_OBJECTS := $(COMMON_OBJECTS) $(BUILD_DIR)/kernel/main-text.o $(BUILD_DIR)/asm/kernel/entry-text.o
 EXCEPTION_OBJECTS := $(COMMON_OBJECTS) $(BUILD_DIR)/kernel/main-exception.o $(BUILD_DIR)/asm/kernel/entry-exception.o
+PROCESS_OBJECTS := $(COMMON_OBJECTS) $(BUILD_DIR)/kernel/main-process.o $(BUILD_DIR)/asm/kernel/entry-process.o
 
 BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector \
 	-fno-pie -fno-pic -fno-asynchronous-unwind-tables -fno-unwind-tables \
@@ -51,7 +52,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-exceptions test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb test-high-memory clean
+.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-exceptions test-process test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb test-high-memory clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -101,6 +102,14 @@ $(BUILD_DIR)/asm/kernel/entry-exception.o: kernel/entry.S
 	@mkdir -p $(dir $@)
 	$(CC) $(KERNEL_CFLAGS) -DLUMOS_TEXT_MODE -DLUMOS_EXCEPTION_TEST -MMD -MP -c $< -o $@
 
+$(BUILD_DIR)/kernel/main-process.o: kernel/main.c
+	@mkdir -p $(dir $@)
+	$(CC) $(KERNEL_CFLAGS) -DLUMOS_TEXT_MODE -DLUMOS_PROCESS_TEST -MMD -MP -c $< -o $@
+
+$(BUILD_DIR)/asm/kernel/entry-process.o: kernel/entry.S
+	@mkdir -p $(dir $@)
+	$(CC) $(KERNEL_CFLAGS) -DLUMOS_TEXT_MODE -DLUMOS_PROCESS_TEST -MMD -MP -c $< -o $@
+
 $(BUILD_DIR)/lumos.elf: $(OBJECTS) kernel/linker.ld
 	$(CC) -nostdlib -static -no-pie -Wl,--build-id=none -T kernel/linker.ld $(OBJECTS) -o $@
 
@@ -121,6 +130,13 @@ $(BUILD_DIR)/lumos-exception.elf: $(EXCEPTION_OBJECTS) kernel/linker.ld
 $(BUILD_DIR)/lumos-exception.iso: $(BUILD_DIR)/lumos-exception.elf boot/grub-exception.cfg
 	grub-file --is-x86-multiboot2 $(BUILD_DIR)/lumos-exception.elf
 	./scripts/make-iso.sh $(BUILD_DIR)/lumos-exception.elf boot/grub-exception.cfg $@
+
+$(BUILD_DIR)/lumos-process.elf: $(PROCESS_OBJECTS) kernel/linker.ld
+	$(CC) -nostdlib -static -no-pie -Wl,--build-id=none -T kernel/linker.ld $(PROCESS_OBJECTS) -o $@
+
+$(BUILD_DIR)/lumos-process.iso: $(BUILD_DIR)/lumos-process.elf boot/grub-process.cfg
+	grub-file --is-x86-multiboot2 $(BUILD_DIR)/lumos-process.elf
+	./scripts/make-iso.sh $(BUILD_DIR)/lumos-process.elf boot/grub-process.cfg $@
 
 $(BUILD_DIR)/lumos-uefi.iso: $(BUILD_DIR)/lumos.elf boot/grub-uefi.cfg
 	grub-file --is-x86-multiboot2 $(BUILD_DIR)/lumos.elf
@@ -145,7 +161,7 @@ run-uefi: $(BUILD_DIR)/lumos-uefi.iso
 	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }
 	$(QEMU) $(UEFI_QEMU_ARGS) -cdrom $(BUILD_DIR)/lumos-uefi.iso -m 128M -serial stdio -no-reboot
 
-test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-exceptions test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb
+test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-exceptions test-process test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'GUI: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
 
@@ -154,6 +170,9 @@ test-keyboard: $(BUILD_DIR)/lumos.iso
 
 test-exceptions: $(BUILD_DIR)/lumos-exception.iso
 	QEMU='$(QEMU)' ./scripts/test-exception.sh $(BUILD_DIR)/lumos-exception.iso $(BUILD_DIR)/test-exception.log
+
+test-process: $(BUILD_DIR)/lumos-process.iso
+	QEMU='$(QEMU)' python3 scripts/test-process.py $(BUILD_DIR)/lumos-process.iso $(BUILD_DIR)/test-process.log
 
 test-persistence: $(BUILD_DIR)/lumos-text.iso
 	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-persistence
@@ -210,4 +229,4 @@ test-high-memory: $(BUILD_DIR)/lumos-text.iso
 clean:
 	rm -rf $(BUILD_DIR)
 
--include $(OBJECTS:.o=.d) $(BUILD_DIR)/kernel/main-text.d $(BUILD_DIR)/asm/kernel/entry-text.d $(BUILD_DIR)/kernel/main-exception.d $(BUILD_DIR)/asm/kernel/entry-exception.d
+-include $(OBJECTS:.o=.d) $(BUILD_DIR)/kernel/main-text.d $(BUILD_DIR)/asm/kernel/entry-text.d $(BUILD_DIR)/kernel/main-exception.d $(BUILD_DIR)/asm/kernel/entry-exception.d $(BUILD_DIR)/kernel/main-process.d $(BUILD_DIR)/asm/kernel/entry-process.d

@@ -137,6 +137,12 @@ Le variant graphique contient un tag d’en-tête framebuffer de type 5 demandan
 
 Cette distinction est importante : dans GRUB, la présence d’un tag framebuffer dans le header force la console framebuffer, même si sa profondeur vaut zéro. Les deux variants bootent directement dans le mode demandé ; aucune commutation dynamique à chaud n’est implémentée à ce stade.
 
+## Isolation des processus
+
+L’étape 3 ajoute un TSS et des sélecteurs de code/données utilisateur. Chaque processus dispose de sa propre PML4, clonée depuis la table noyau, et d’une région utilisateur de 2 Mio à `0x0000008000000000`. Le scheduler change de `CR3` et de pile noyau TSS lors d’un changement de contexte. L’auto-test `paging_process_self_test` mappe la même adresse virtuelle vers deux pages physiques différentes et vérifie que chaque `CR3` lit sa propre valeur. Le test QEMU `make test-process` observe ensuite une tâche avec `CPL=3` et un `RIP` dans cette région.
+
+Le shell et les tâches Idle existantes restent en contexte noyau. Il n’y a pas encore de chargeur ELF, d’appels système utilisateur ou de récupération automatique d’un processus fautif ; la région utilisateur est limitée à 2 Mio pour cette étape.
+
 ## Frontières futures
 
 Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs, le RAMFS, DiskFS, le shell et le bureau sont isolés dans leurs propres modules pour permettre ensuite un allocateur virtuel par processus, les ports AHCI supplémentaires, les BAR hauts, les autres formats NVMe, USB/SD, Secure Boot, l’installateur UEFI interne et une composition graphique plus avancée.

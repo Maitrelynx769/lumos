@@ -9,6 +9,7 @@ extern volatile uint64_t scheduler_resume_frame;
 
 void scheduler_init(void);
 int scheduler_create_task(void (*entry)(void));
+int scheduler_create_user_task(const void *code, size_t code_size);
 void scheduler_handle_interrupt(struct interrupt_frame *frame);
 size_t scheduler_task_count(void);
 int scheduler_task_is_running(size_t index);
