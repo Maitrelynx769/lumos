@@ -22,13 +22,15 @@ OVMF est nécessaire uniquement pour tester UEFI dans QEMU. Le chemin BIOS exist
 ```sh
 make uefi
 make uefi-usb
+make install-uefi-media
 ```
 
 Les fichiers produits sont :
 
 ```text
-build/lumos-uefi.iso       ISO de boot UEFI avec GRUB et GOP
-build/lumos-uefi-usb.img   image USB UEFI avec partition FAT32 EFI
+build/lumos-uefi.iso              ISO de boot UEFI avec GRUB et GOP
+build/lumos-uefi-usb.img          image USB UEFI avec partition FAT32 EFI
+build/lumos-uefi-installed.img    copie de l’image USB sur une image RAW jetable
 ```
 
 L’image USB contient `/EFI/BOOT/BOOTX64.EFI`. `grub-mkstandalone` embarque le noyau et `boot/grub-uefi.cfg` dans ce binaire ; il n’est pas nécessaire de copier manuellement le noyau sur la clé.
@@ -38,6 +40,7 @@ L’image USB contient `/EFI/BOOT/BOOTX64.EFI`. `grub-mkstandalone` embarque le 
 ```sh
 make test-uefi
 make test-uefi-usb
+make test-install-uefi-media
 ```
 
 Pour lancer une session interactive :
@@ -67,6 +70,25 @@ Les tests vérifient le boot Multiboot2, le framebuffer `1024x768x32`, le GUI, l
 5. Au boot, vérifie `Framebuffer: 1024x768x32`, `GUI: OK` et le prompt `lumos>`.
 
 Le clavier PS/2 est recommandé. Le clavier USB, le réseau UEFI et l’installation sur le disque interne ne sont pas implémentés.
+
+## Copier l’image UEFI
+
+Pour tester sans périphérique physique, copie l’image USB sur un fichier RAW jetable :
+
+```sh
+make install-uefi-media
+# ou manuellement :
+./scripts/install-uefi-usb.sh build/lumos-uefi-usb.img build/lumos-uefi-installed.img
+```
+
+Pour écrire sur une **clé USB amovible**, identifie d’abord le disque avec `lsblk`, fais une sauvegarde et démonte ses partitions. La commande suivante efface entièrement le périphérique indiqué :
+
+```sh
+sudo ./scripts/install-uefi-usb.sh --device /dev/sdX \
+  --yes-I-UNDERSTAND-DESTRUCTIVE build/lumos-uefi-usb.img
+```
+
+Remplace `/dev/sdX` par le disque entier, jamais par une partition et jamais par le disque interne de la tour. Le script refuse les partitions et les périphériques montés lorsqu’`lsblk` ou `findmnt` est disponible, mais cette vérification ne remplace pas ton contrôle. Cette opération crée une clé **live UEFI** ; elle n’installe pas Lumos sur le disque interne.
 
 ## Ne pas confondre avec DiskFS
 

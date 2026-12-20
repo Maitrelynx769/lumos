@@ -40,8 +40,9 @@ Le socle QEMU est stable pour les fonctionnalités documentées, y compris SATA/
 - Système de fichiers simple en RAM avec création, lecture, listage, remplacement et suppression internes.
 - Fichiers initiaux `hello.txt`, `readme.txt` et `motd.txt`, avec auto-test du RAMFS.
 - Console VGA et série, édition de ligne et prompt `lumos> `.
-- Commandes `help`, `clear`, `echo`, `ps`, `meminfo`, `cat` et `ls`.
+- Commandes `help`, `clear`, `echo`, `ps`, `meminfo`, `setup`, `cat` et `ls`.
 - Informations sur les tâches du scheduler et la mémoire physique.
+- Clavier QWERTY/AZERTY avec Shift et touches F1–F4 pour le configurateur.
 
 ### Étape 4 — bureau graphique minimal
 
@@ -89,11 +90,20 @@ Le socle QEMU est stable pour les fonctionnalités documentées, y compris SATA/
 - Un contrôleur NVMe déjà actif n’est pas réinitialisé automatiquement : la commande shell `nvme reset confirm` est nécessaire pour le réinitialiser et remonter DiskFS.
 - Limites : un contrôleur et un namespace actifs à la fois, formats 512/4 Kio, BAR bas et reset du contrôleur après GRUB à valider prudemment sur matériel réel.
 
+### Configurateur de premier boot
+
+- Au premier boot, le shell invite à taper `setup`.
+- Menu F1–F4 pour QWERTY/AZERTY, affichage VGA/serial, aide disque et sauvegarde.
+- La disposition clavier est persistée dans `setup.conf` ; le choix d’affichage reste limité à la session pour éviter un écran noir au redémarrage.
+- Le menu n’écrit aucun disque : l’installation reste effectuée par les scripts hôte.
+- Voir [le guide du configurateur](docs/setup.md).
+
 ### Boot UEFI x86_64
 
 - ISO UEFI avec GRUB Multiboot2 et framebuffer GOP `1024x768x32`.
 - Image USB UEFI avec partition FAT32 EFI et `/EFI/BOOT/BOOTX64.EFI` autonome.
-- Commandes `make uefi`, `make uefi-usb`, `make run-uefi`, `make test-uefi` et `make test-uefi-usb`.
+- Image UEFI installée sur une image RAW jetable avec `make install-uefi-media`.
+- Commandes `make uefi`, `make uefi-usb`, `make install-uefi-media`, `make run-uefi`, `make test-uefi`, `make test-uefi-usb` et `make test-install-uefi-media`.
 - Tests validés sous QEMU/OVMF ; Secure Boot et l’installation UEFI sur le disque interne restent à faire.
 - Voir [le guide UEFI](docs/uefi.md) pour la procédure live sur ta tour.
 
@@ -162,11 +172,13 @@ Pour produire et tester les artefacts UEFI :
 ```sh
 make uefi
 make uefi-usb
+make install-uefi-media
 make test-uefi
 make test-uefi-usb
+make test-install-uefi-media
 ```
 
-Cela crée `build/lumos-install.img` sans écrire sur un périphérique physique. Le mode disque dédié du script d’installation est documenté avec ses confirmations destructives dans [l’installateur BIOS](docs/install-bios.md).
+Les cibles `install-image` et `install-uefi-media` créent `build/lumos-install.img` et `build/lumos-uefi-installed.img` sans écrire sur un périphérique physique. Le mode disque dédié des installateurs est documenté avec ses confirmations destructives dans [l’installateur BIOS](docs/install-bios.md) et [le guide UEFI](docs/uefi.md).
 
 Les artefacts sont écrits dans `build/`, qui est ignoré par Git. Les configurations sont `boot/grub.cfg`, `boot/grub-text.cfg` et `boot/grub-uefi.cfg`.
 
@@ -187,13 +199,14 @@ make test-nvme-4k-namespaces
 make test-atomic
 make test-uefi
 make test-uefi-usb
+make test-install-uefi-media
 make test-install
 make test-usb
 make test-high-memory
 make clean
 ```
 
-`make test` démarre les ISO BIOS et UEFI, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-nvme-namespaces` et `make test-nvme-4k-namespaces` vérifient ensuite deux namespaces avec des données indépendantes. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-uefi` et `make test-uefi-usb` vérifient l’ISO et la clé USB UEFI sous OVMF. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
+`make test` démarre les ISO BIOS et UEFI, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-keyboard` couvre en plus le configurateur `setup`, la bascule QWERTY/AZERTY, le mode serial only et la sauvegarde `setup.conf`. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-nvme-namespaces` et `make test-nvme-4k-namespaces` vérifient ensuite deux namespaces avec des données indépendantes. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-uefi` et `make test-uefi-usb` vérifient l’ISO et la clé USB UEFI sous OVMF ; `make test-install-uefi-media` vérifie aussi l’image UEFI copiée sur une image RAW jetable. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 
@@ -234,13 +247,14 @@ VGA text mode: OK
 | 7 | RAM au-delà de 4 Go jusqu’à 64 Go avec mapping haute | Implémenté et testé dans QEMU avec 4,5 Gio ; au-delà de 64 Go non supporté |
 | 8 | Backend NVMe 512/4 Kio avec files, DMA, FUA et plusieurs namespaces | Implémenté et testé dans QEMU avec deux namespaces ; USB/SD, autres formats et test physique restant à faire |
 | 9 | ISO et image USB UEFI x86_64 avec GRUB et GOP | Testé sous QEMU/OVMF ; Secure Boot, installation UEFI interne et test physique restant à faire |
+| 10 | Configurateur de premier boot QWERTY/AZERTY et affichage | Implémenté et testé dans QEMU ; persistance disque du clavier à valider sur matériel réel |
 
 ## Limites volontaires des étapes 2 à 8
 
 - BIOS et UEFI x86_64 sont testés sous QEMU ; Secure Boot, le SMP et l’installateur UEFI sur disque interne ne sont pas pris en charge. L’utilisation sur une tour physique reste à valider.
 - L’allocateur physique et les mappings de la RAM sont limités à 64 GiB ; les adresses au-delà et les MMIO hauts ne sont pas couverts.
 - Les grandes pages de 2 MiB existantes ne sont pas encore divisées en pages 4 Kio ; le mapping 4 Kio est testé sur une adresse libre.
-- Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
+- Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1, QWERTY/AZERTY, Shift et F1–F4, pas encore tous les modificateurs ou le pavé numérique. Le choix d’affichage de `setup` reste limité à la session et n’est pas sauvegardé.
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
 - Le RAMFS et DiskFS sont à plat : pas de sous-répertoires ni de permissions. DiskFS v2 est limité à 16 fichiers de 2048 octets ; ses double slots et métadonnées redondantes protègent contre une coupure avant commit, sans journal applicatif complet.
 - Les backends disque sont ATA PIO primaire master, un port AHCI et NVMe jusqu’à 16 namespaces énumérés, un actif à la fois (512 octets natifs, 4 Kio émulé) ; autres formats, BAR haut, NCQ et USB/SD restent à faire. DiskFS reste réservé à un disque de données dédié.
@@ -255,6 +269,7 @@ VGA text mode: OK
 - [Concepts de l’étape 2](docs/step-02-foundations.md)
 - [Concepts de l’étape 3](docs/step-03-shell.md)
 - [Concepts de l’étape 4](docs/step-04-graphical.md)
+- [Configurateur de premier boot](docs/setup.md)
 - [Concepts de l’étape 5 et persistance ATA](docs/step-05-persistence.md)
 - [Chemin BIOS Legacy et SATA/AHCI](docs/step-06-bios-ahci.md)
 - [Installateur BIOS et validation matérielle](docs/install-bios.md)

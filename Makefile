@@ -19,6 +19,7 @@ C_SOURCES := \
 	kernel/scheduler.c \
 	kernel/console.c \
 	kernel/shell.c \
+	kernel/setup.c \
 	fs/ramfs.c \
 	fs/diskfs.c \
 	drivers/ata.c \
@@ -49,7 +50,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image run run-headless run-text run-uefi test test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install test-usb test-high-memory clean
+.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb test-high-memory clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -66,6 +67,8 @@ uefi-usb: $(BUILD_DIR)/lumos-uefi-usb.img
 usb: $(BUILD_DIR)/lumos-usb.img
 
 install-image: $(BUILD_DIR)/lumos-install.img
+
+install-uefi-media: $(BUILD_DIR)/lumos-uefi-installed.img
 
 $(BUILD_DIR)/lumos-usb.img: $(BUILD_DIR)/lumos.iso
 	./scripts/install-bios.sh $< $@
@@ -110,6 +113,9 @@ $(BUILD_DIR)/lumos-uefi.iso: $(BUILD_DIR)/lumos.elf boot/grub-uefi.cfg
 $(BUILD_DIR)/lumos-uefi-usb.img: $(BUILD_DIR)/lumos.elf boot/grub-uefi.cfg scripts/make-uefi-usb.sh
 	./scripts/make-uefi-usb.sh $< boot/grub-uefi.cfg $@
 
+$(BUILD_DIR)/lumos-uefi-installed.img: $(BUILD_DIR)/lumos-uefi-usb.img
+	./scripts/install-uefi-usb.sh $< $@
+
 run: $(BUILD_DIR)/lumos.iso
 	$(QEMU) -cdrom $(BUILD_DIR)/lumos.iso -m 128M -serial stdio -no-reboot
 
@@ -123,7 +129,7 @@ run-uefi: $(BUILD_DIR)/lumos-uefi.iso
 	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }
 	$(QEMU) $(UEFI_QEMU_ARGS) -cdrom $(BUILD_DIR)/lumos-uefi.iso -m 128M -serial stdio -no-reboot
 
-test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install test-usb
+test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'GUI: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
 
@@ -167,6 +173,10 @@ test-uefi: $(BUILD_DIR)/lumos-uefi.iso
 test-uefi-usb: $(BUILD_DIR)/lumos-uefi-usb.img
 	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-uefi-usb.img $(BUILD_DIR)/test-uefi-usb.log 'GUI: OK' disk 128M "$(UEFI_FIRMWARE)" "$(UEFI_FIRMWARE_VARS)"
+
+test-install-uefi-media: $(BUILD_DIR)/lumos-uefi-installed.img
+	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }
+	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-uefi-installed.img $(BUILD_DIR)/test-install-uefi-media.log 'GUI: OK' disk 128M "$(UEFI_FIRMWARE)" "$(UEFI_FIRMWARE_VARS)"
 
 test-install: $(BUILD_DIR)/lumos-install.img
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-install.img $(BUILD_DIR)/test-install.log 'GUI: OK' disk

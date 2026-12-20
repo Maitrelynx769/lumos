@@ -4,6 +4,7 @@
 #include "libc.h"
 #include "physical_memory.h"
 #include "scheduler.h"
+#include "setup.h"
 #include "../drivers/keyboard.h"
 #include "../drivers/nvme.h"
 #include "../drivers/timer.h"
@@ -36,6 +37,7 @@ static void print_help(void) {
         "  echo <text>    print text\n"
         "  ps             list kernel tasks\n"
         "  meminfo        show memory information\n"
+        "  setup          configure display, keyboard and disk installation help\n"
         "  cat <file>     print a RAMFS file\n"
         "  ls             list RAMFS files\n"
         "  write <file> <text>  write a file (2048 bytes max)\n"
@@ -237,7 +239,9 @@ static void shell_execute(char *line) {
     } else {
         args = command + strlen(command);
     }
-    if (strcmp(command, "help") == 0) {
+    if (strcmp(command, "setup") == 0) {
+        setup_run();
+    } else if (strcmp(command, "help") == 0) {
         print_help();
     } else if (strcmp(command, "clear") == 0) {
         console_clear();
@@ -304,6 +308,7 @@ static void shell_execute(char *line) {
 void shell_run(void) {
     char line[SHELL_LINE_MAX];
     size_t length = 0;
+    setup_load_config();
     console_puts("Lumos shell: RAMFS + DiskFS v2\n");
     console_puts("Type 'help' for commands.\n");
     console_puts(SHELL_PROMPT);

@@ -4,9 +4,21 @@
 #include "../drivers/vga.h"
 #include "../ui/terminal.h"
 
+static int display_enabled = 1;
+
+void console_set_display_enabled(int enabled) {
+    display_enabled = enabled != 0;
+}
+
+int console_display_enabled(void) {
+    return display_enabled;
+}
+
 void console_putc(char character) {
-    vga_putc(character);
-    terminal_putc(character);
+    if (display_enabled) {
+        vga_putc(character);
+        terminal_putc(character);
+    }
     if (character == '\n') {
         serial_putc('\r');
     }
@@ -36,7 +48,9 @@ void console_print_decimal(uint64_t value) {
 }
 
 void console_clear(void) {
-    vga_clear();
-    terminal_clear();
+    if (display_enabled) {
+        vga_clear();
+        terminal_clear();
+    }
     serial_puts("\033[2J\033[H");
 }

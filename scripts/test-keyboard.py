@@ -18,13 +18,17 @@ def normalized_log(path):
     return read_log(path).replace("\r\n", "\n")
 
 
-def wait_for(path, expected, timeout=8):
+def wait_for(path, expected, timeout=8, start=0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if expected in normalized_log(path):
+        if expected in normalized_log(path)[start:]:
             return
         time.sleep(0.1)
     raise RuntimeError("expected output not found: " + expected)
+
+
+def log_mark(path):
+    return len(normalized_log(path))
 
 
 def send_text(connection, text):
@@ -33,6 +37,11 @@ def send_text(connection, text):
         key = key_names.get(character, character)
         connection.sendall(("sendkey " + key + "\n").encode())
         time.sleep(0.12)
+
+
+def send_function(connection, key):
+    connection.sendall(("sendkey " + key + "\n").encode())
+    time.sleep(0.25)
 
 
 def read_ppm(path):
@@ -134,6 +143,7 @@ def main():
             raise RuntimeError("QEMU monitor is unavailable")
         wait_for(log, "GUI: OK")
         wait_for(log, "lumos> ")
+        wait_for(log, "First boot: type 'setup'")
         send_text(connection, "echo ab\n")
         wait_for(log, "echo ab\nab\n")
         send_text(connection, "ls\n")
@@ -149,6 +159,30 @@ def main():
         send_text(connection, "clear\n")
         wait_for(log, "\x1b[2J")
         test_mouse(connection, log)
+        mark = log_mark(log)
+        send_text(connection, "setup\n")
+        wait_for(log, "Lumos setup", start=mark)
+        mark = log_mark(log)
+        send_function(connection, "f1")
+        wait_for(log, "Keyboard layout: AZERTY", start=mark)
+        mark = log_mark(log)
+        send_function(connection, "f2")
+        wait_for(log, "Console display: serial only", start=mark)
+        mark = log_mark(log)
+        send_function(connection, "f2")
+        wait_for(log, "Console display: VGA + serial", start=mark)
+        mark = log_mark(log)
+        send_function(connection, "f3")
+        wait_for(log, "Disk installation is performed by host tools", start=mark)
+        mark = log_mark(log)
+        send_function(connection, "f4")
+        wait_for(log, "Setup saved", start=mark)
+        mark = log_mark(log)
+        send_text(connection, "echo a\n")
+        wait_for(log, "echo q\nq\n", start=mark)
+        mark = log_mark(log)
+        send_text(connection, "ls\n")
+        wait_for(log, "setup.conf", start=mark)
         print("Keyboard, shell and GUI: OK")
         return 0
     except Exception as error:
