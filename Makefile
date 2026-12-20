@@ -42,7 +42,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso usb run run-headless run-text test test-keyboard test-persistence test-ahci test-usb clean
+.PHONY: all kernel text-kernel iso usb run run-headless run-text test test-keyboard test-persistence test-ahci test-usb test-high-memory clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -111,6 +111,10 @@ test-ahci: $(BUILD_DIR)/lumos-text.iso
 
 test-usb: $(BUILD_DIR)/lumos-usb.img
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-usb.img $(BUILD_DIR)/test-usb.log 'GUI: OK' disk
+
+test-high-memory: $(BUILD_DIR)/lumos-text.iso
+	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-high-memory.log 'VGA text mode: OK' cdrom 4608M
+	grep -F 'Paging: high memory access=1' $(BUILD_DIR)/test-high-memory.log
 
 clean:
 	rm -rf $(BUILD_DIR)

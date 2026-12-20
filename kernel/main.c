@@ -79,12 +79,18 @@ void kmain(uint32_t magic, uint32_t information) {
     }
     serial_puts("Physical memory: self-test OK\n");
 
-    paging_init();
+    if (paging_init() != 0) {
+        serial_puts("Paging: high memory mapping failed\n");
+        halt_cpu();
+    }
     if (paging_self_test() != 0) {
         serial_puts("Paging: self-test failed\n");
         halt_cpu();
     }
     serial_puts("Paging: self-test OK\n");
+    serial_puts("Paging: high memory access=");
+    serial_print_decimal(paging_high_memory_tested() ? 1 : 0);
+    serial_putc('\n');
 
     heap_init();
     if (heap_self_test() != 0) {

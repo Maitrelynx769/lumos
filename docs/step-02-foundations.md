@@ -13,7 +13,7 @@ base physique -> longueur -> type
                               +-- autres types : à préserver
 ```
 
-`kernel/multiboot2.c` lit ces entrées avec des bornes. `kernel/physical_memory.c` construit ensuite un bitmap pour les 4 GiB gérés :
+`kernel/multiboot2.c` lit ces entrées avec des bornes. `kernel/physical_memory.c` construit ensuite un bitmap pour les 4 GiB gérés à cette étape :
 
 ```text
 bit à 0 -> page libre
@@ -39,7 +39,7 @@ parcours du bitmap
         +-- aucune page -> retourne 0
 ```
 
-La limite actuelle est volontaire : les adresses supérieures à 4 GiB ne sont pas gérées par ce bitmap.
+La limite de cette étape est volontaire : les adresses supérieures à 4 GiB ne sont pas gérées par ce bitmap. L’étape 7 étend la gestion jusqu’à 64 GiB.
 
 ## 2. Pagination 4 niveaux
 

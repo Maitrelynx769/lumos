@@ -85,6 +85,8 @@ Chaque entrée de page initiale a les bits `PRESENT`, `RW` et `PS`. Les 2048 ent
 
 `kernel/paging.c` utilise les quatre niveaux jusqu’à une table de pages 4 Kio pour les adresses qui ne sont pas déjà couvertes par une grande page. Un mapping appelle `invlpg` après modification. Les grandes pages existantes ne sont pas encore divisées ; cette limite est documentée dans [les concepts de l’étape 2](step-02-foundations.md).
 
+L’étape 7 étend la bitmap et les mappings jusqu’à 64 Go. `paging_init()` mappe la RAM disponible au-dessus de 4 Go en identité avec des pages 2 Mio et des pages 4 Kio pour les bordures. Les tables de pagination restent allouées sous 4 Go. Le détail et le test 4,5 Gio sont dans [les concepts de l’étape 7](step-07-high-memory.md).
+
 Exemples d’adresses dans QEMU :
 
 ```text

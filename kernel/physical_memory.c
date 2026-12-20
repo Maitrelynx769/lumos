@@ -5,11 +5,14 @@
 #define PAGE_COUNT (PHYSICAL_ADDRESS_SPACE / PHYSICAL_PAGE_SIZE)
 #define BITMAP_SIZE (PAGE_COUNT / 8)
 #define MAX_MAP_ENTRIES 64
+#define LOW_MEMORY_LIMIT 0x100000000ULL
 
 extern uint8_t kernel_start[];
 extern uint8_t kernel_end[];
 
 static uint8_t bitmap[BITMAP_SIZE];
+static struct multiboot2_mmap_entry available_entries[MAX_MAP_ENTRIES];
+static size_t available_entry_count;
 static uint64_t free_pages;
 static uint64_t boot_information_start;
 static uint64_t boot_information_end;
@@ -43,6 +46,24 @@ static void set_page_used(uint64_t page, int used) {
     }
 }
 
+static int normalize_entry(struct multiboot2_mmap_entry *entry) {
+    if (entry->type != MULTIBOOT2_MEMORY_AVAILABLE || entry->base >= PHYSICAL_ADDRESS_SPACE ||
+        entry->length == 0) {
+        return 0;
+    }
+    if (entry->length > PHYSICAL_ADDRESS_SPACE - entry->base) {
+        entry->length = PHYSICAL_ADDRESS_SPACE - entry->base;
+    }
+    uint64_t start = (entry->base + PHYSICAL_PAGE_SIZE - 1) & ~((uint64_t)PHYSICAL_PAGE_SIZE - 1);
+    uint64_t end = (entry->base + entry->length) & ~((uint64_t)PHYSICAL_PAGE_SIZE - 1);
+    if (end <= start) {
+        return 0;
+    }
+    entry->base = start;
+    entry->length = end - start;
+    return 1;
+}
+
 int physical_memory_init(uint32_t information) {
     struct multiboot2_mmap_entry entries[MAX_MAP_ENTRIES];
     int count = multiboot2_read_memory_map(information, entries, MAX_MAP_ENTRIES);
@@ -60,24 +81,20 @@ int physical_memory_init(uint32_t information) {
     }
     boot_information_start = information;
     boot_information_end = (uint64_t)information + information_size;
+    available_entry_count = 0;
 
     memset(bitmap, 0xFF, sizeof(bitmap));
     free_pages = 0;
     for (int entry_index = 0; entry_index < count; ++entry_index) {
-        if (entries[entry_index].type != MULTIBOOT2_MEMORY_AVAILABLE) {
+        struct multiboot2_mmap_entry entry = entries[entry_index];
+        if (!normalize_entry(&entry)) {
             continue;
         }
-        uint64_t base = entries[entry_index].base;
-        uint64_t length = entries[entry_index].length;
-        if (base >= PHYSICAL_ADDRESS_SPACE || length == 0) {
-            continue;
+        if (available_entry_count < MAX_MAP_ENTRIES) {
+            available_entries[available_entry_count++] = entry;
         }
-        if (length > PHYSICAL_ADDRESS_SPACE - base) {
-            length = PHYSICAL_ADDRESS_SPACE - base;
-        }
-        uint64_t start = (base + PHYSICAL_PAGE_SIZE - 1) & ~((uint64_t)PHYSICAL_PAGE_SIZE - 1);
-        uint64_t end = (base + length) & ~((uint64_t)PHYSICAL_PAGE_SIZE - 1);
-        for (uint64_t page = start; page + PHYSICAL_PAGE_SIZE <= end; page += PHYSICAL_PAGE_SIZE) {
+        for (uint64_t page = entry.base; page + PHYSICAL_PAGE_SIZE <= entry.base + entry.length;
+             page += PHYSICAL_PAGE_SIZE) {
             if (page_is_reserved(page) || page_is_free(page)) {
                 continue;
             }
@@ -89,11 +106,23 @@ int physical_memory_init(uint32_t information) {
     return free_pages == 0 ? -1 : 0;
 }
 
-uint64_t physical_alloc_page(void) {
-    if (!initialized) {
+static uint64_t alloc_page_in_range(uint64_t start, uint64_t limit) {
+    if (!initialized || start >= limit || start >= PHYSICAL_ADDRESS_SPACE) {
         return 0;
     }
-    for (uint64_t index = 0; index < PAGE_COUNT; ++index) {
+    if (limit > PHYSICAL_ADDRESS_SPACE) {
+        limit = PHYSICAL_ADDRESS_SPACE;
+    }
+    start = (start + PHYSICAL_PAGE_SIZE - 1) & ~((uint64_t)PHYSICAL_PAGE_SIZE - 1);
+    if (start >= limit) {
+        return 0;
+    }
+    uint64_t first_index = start / PHYSICAL_PAGE_SIZE;
+    uint64_t last_index = (limit - 1) / PHYSICAL_PAGE_SIZE;
+    if (last_index >= PAGE_COUNT) {
+        last_index = PAGE_COUNT - 1;
+    }
+    for (uint64_t index = first_index; index <= last_index; ++index) {
         uint8_t mask = (uint8_t)(1U << (index % 8));
         if ((bitmap[index / 8] & mask) == 0) {
             bitmap[index / 8] |= mask;
@@ -102,6 +131,18 @@ uint64_t physical_alloc_page(void) {
         }
     }
     return 0;
+}
+
+uint64_t physical_alloc_page(void) {
+    return alloc_page_in_range(0, PHYSICAL_ADDRESS_SPACE);
+}
+
+uint64_t physical_alloc_page_below(uint64_t limit) {
+    return alloc_page_in_range(0, limit);
+}
+
+uint64_t physical_alloc_page_above(uint64_t address) {
+    return alloc_page_in_range(address, PHYSICAL_ADDRESS_SPACE);
 }
 
 void physical_free_page(uint64_t page) {
@@ -117,9 +158,22 @@ uint64_t physical_free_page_count(void) {
     return free_pages;
 }
 
+size_t physical_memory_available_count(void) {
+    return available_entry_count;
+}
+
+int physical_memory_available_entry(size_t index, uint64_t *base, uint64_t *length) {
+    if (index >= available_entry_count || base == 0 || length == 0) {
+        return -1;
+    }
+    *base = available_entries[index].base;
+    *length = available_entries[index].length;
+    return 0;
+}
+
 int physical_memory_self_test(void) {
-    uint64_t first = physical_alloc_page();
-    uint64_t second = physical_alloc_page();
+    uint64_t first = physical_alloc_page_below(LOW_MEMORY_LIMIT);
+    uint64_t second = physical_alloc_page_below(LOW_MEMORY_LIMIT);
     if (first == 0 || second == 0 || first == second) {
         return -1;
     }

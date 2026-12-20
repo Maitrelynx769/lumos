@@ -5,15 +5,16 @@ image=$1
 log=$2
 expected=$3
 qemu=${QEMU:-qemu-system-x86_64}
+memory=${5:-128M}
 status=0
 rm -f "$log"
 if [ "${4:-cdrom}" = "disk" ]; then
     timeout 8s "$qemu" \
-        -drive "file=$image,format=raw,if=ide" -m 128M -display none \
+        -drive "file=$image,format=raw,if=ide" -m "$memory" -display none \
         -serial "file:$log" -no-reboot >/dev/null 2>&1 || status=$?
 elif [ "${4:-cdrom}" = "cdrom" ]; then
     timeout 8s "$qemu" \
-        -cdrom "$image" -m 128M -display none \
+        -cdrom "$image" -m "$memory" -display none \
         -serial "file:$log" -no-reboot >/dev/null 2>&1 || status=$?
 else
     echo "usage: test-qemu.sh IMAGE LOG EXPECTED [cdrom|disk]" >&2

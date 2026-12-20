@@ -13,9 +13,10 @@
 #define PAGE_NX (1ULL << 63)
 #define PAGE_ADDRESS_MASK 0x000FFFFFFFFFF000ULL
 
-void paging_init(void);
+int paging_init(void);
 int paging_map_page(uint64_t virtual_address, uint64_t physical_address, uint64_t flags);
 void paging_unmap_page(uint64_t virtual_address);
 int paging_self_test(void);
+int paging_high_memory_tested(void);
 
 #endif

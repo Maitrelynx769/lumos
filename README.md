@@ -1,6 +1,6 @@
 # Lumos
 
-Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 6 fournissent une ISO bootable BIOS avec GRUB Multiboot2, un noyau 64 bits, la gestion de la mémoire, plusieurs drivers, un multitâche préemptif simple et une persistance ATA/AHCI expérimentale.
+Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 7 fournissent une ISO bootable BIOS avec GRUB Multiboot2, un noyau 64 bits, la gestion de la RAM jusqu’à 64 Go, plusieurs drivers, un multitâche préemptif simple et une persistance ATA/AHCI expérimentale.
 
 ## Choix techniques
 
@@ -26,7 +26,7 @@ Le noyau a été validé dans QEMU, y compris avec un contrôleur SATA/AHCI. Il 
 
 ### Étape 2 — fondations du noyau
 
-- Carte mémoire Multiboot2 et allocateur de pages physiques par bitmap, limité aux 4 premiers GiB.
+- Carte mémoire Multiboot2 et allocateur de pages physiques par bitmap, extensible jusqu’à 64 Go avec mapping de la RAM haute.
 - Réservation du bas de mémoire, du noyau et des pages contenant les informations Multiboot2.
 - Mapping et demapping de pages 4 Kio avec `invlpg`, plus un auto-test de paging.
 - Heap à slabs avec des classes de 16 à 2048 octets et auto-test d’allocation/réutilisation.
@@ -67,6 +67,14 @@ Le noyau a été validé dans QEMU, y compris avec un contrôleur SATA/AHCI. Il 
 - Backend disque visible sur la sortie série et VGA.
 - Test QEMU AHCI complet avec persistance après redémarrage sur une image RAW jetable.
 - Checklist pour un test live BIOS sur tour ; l’installateur disque et la validation matérielle restent à faire.
+
+### Étape 7 — RAM au-delà de 4 Go
+
+- Bitmap physique extensible jusqu’à 64 Go et conservation des entrées Multiboot2 disponibles.
+- Mapping identité de la RAM haute avec pages 2 Mio et pages 4 Kio pour les bordures.
+- Tables de pagination allouées sous 4 Go pour éviter les accès avant mapping.
+- Auto-test d’une page réelle au-dessus de 4 Go et cible optionnelle `make test-high-memory` avec 4,5 Gio.
+- Limite documentée : pas de RAM au-delà de 64 Go ni de mapping général des MMIO hauts.
 
 ## Arborescence
 
@@ -131,16 +139,18 @@ make test-keyboard
 make test-persistence
 make test-ahci
 make test-usb
+make test-high-memory
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 
 ```text
 Physical memory: self-test OK
 Paging: self-test OK
+Paging: high memory access=0
 Heap: self-test OK, slab pages=3
 RAMFS: self-test OK
 Block backend: none
@@ -171,11 +181,12 @@ VGA text mode: OK
 | 4 | Bureau graphique minimal, fenêtres, souris, terminal et horloge | Implémenté et testé dans QEMU |
 | 5 | ATA PIO, DiskFS et persistance des fichiers sur image disque | Implémenté et testé dans QEMU ; matériel réel restant à valider |
 | 6 | BIOS Legacy/CSM, PCI et SATA/AHCI avec persistance testée | Implémenté et testé dans QEMU ; test live et installateur restant à faire |
+| 7 | RAM au-delà de 4 Go jusqu’à 64 Go avec mapping haute | Implémenté et testé dans QEMU avec 4,5 Gio ; au-delà de 64 Go non supporté |
 
-## Limites volontaires des étapes 2 à 6
+## Limites volontaires des étapes 2 à 7
 
 - ISO BIOS x86_64 ; l’UEFI, le SMP et l’installation de Lumos sur le disque de boot ne sont pas encore pris en charge.
-- L’allocateur physique et la map identité initiale ne couvrent que les adresses inférieures à 4 GiB.
+- L’allocateur physique et les mappings de la RAM sont limités à 64 GiB ; les adresses au-delà et les MMIO hauts ne sont pas couverts.
 - Les grandes pages de 2 MiB existantes ne sont pas encore divisées en pages 4 Kio ; le mapping 4 Kio est testé sur une adresse libre.
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
@@ -195,5 +206,6 @@ VGA text mode: OK
 - [Concepts de l’étape 5 et persistance ATA](docs/step-05-persistence.md)
 - [Chemin BIOS Legacy et SATA/AHCI](docs/step-06-bios-ahci.md)
 - [Procédure de test live USB/CD sur tour BIOS](docs/live-usb-bios.md)
+- [RAM au-delà de 4 Go](docs/step-07-high-memory.md)
 - [Spécification Multiboot2](https://www.gnu.org/software/grub/manual/multiboot2/multiboot.html)
 - [Manual GRUB](https://www.gnu.org/software/grub/manual/grub/grub.html)
