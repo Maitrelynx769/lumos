@@ -4,15 +4,19 @@
 #include "../kernel/heap.h"
 #include "../kernel/libc.h"
 
-#define DISKFS_VERSION 1
+#define DISKFS_LEGACY_VERSION 1
+#define DISKFS_VERSION 2
 #define DISKFS_MAX_FILES 16
 #define DISKFS_FILE_SECTORS 4
 #define DISKFS_DATA_START 2
+#define DISKFS_SECOND_DATA_START 68
 #define DISKFS_MIN_SECTORS (DISKFS_DATA_START + DISKFS_MAX_FILES * DISKFS_FILE_SECTORS)
+#define DISKFS_V2_MIN_SECTORS (DISKFS_SECOND_DATA_START + DISKFS_MAX_FILES * DISKFS_FILE_SECTORS)
 #define DISKFS_BACKUP_SUPERBLOCK_LBA 66
 #define DISKFS_BACKUP_DIRECTORY_LBA 67
 #define DISKFS_BACKUP_MIN_SECTORS 68
-#define DISKFS_ENTRY_USED 1
+#define DISKFS_ENTRY_USED 1U
+#define DISKFS_ENTRY_SECOND_SLOT (1U << 31)
 
 struct diskfs_superblock {
     uint8_t magic[8];
@@ -23,7 +27,8 @@ struct diskfs_superblock {
     uint32_t sectors_per_file;
     uint32_t checksum;
     uint32_t sequence;
-    uint8_t reserved[476];
+    uint32_t directory_checksum;
+    uint8_t reserved[472];
 } __attribute__((packed));
 
 struct diskfs_entry {
@@ -67,14 +72,28 @@ static uint32_t metadata_crc32(const void *data, size_t size) {
     return crc ^ 0xFFFFFFFFU;
 }
 
+static uint32_t superblock_crc(const struct diskfs_superblock *value) {
+    uint8_t input[36];
+    memcpy(input, value, 28);
+    memcpy(input + 28, &value->sequence, sizeof(value->sequence));
+    memcpy(input + 32, &value->directory_checksum, sizeof(value->directory_checksum));
+    return metadata_crc32(input, sizeof(input));
+}
+
 static void update_metadata_checksums(void) {
     for (size_t index = 0; index < DISKFS_MAX_FILES; ++index) {
         struct diskfs_entry *entry = &directory.entries[index];
-        if (entry->flags == DISKFS_ENTRY_USED) {
+        if ((entry->flags & DISKFS_ENTRY_USED) != 0) {
             entry->reserved = metadata_crc32(entry, 28);
         }
     }
-    superblock.checksum = metadata_crc32(&superblock, 28);
+    if (superblock.version >= DISKFS_VERSION) {
+        superblock.directory_checksum = metadata_crc32(&directory, sizeof(directory));
+        superblock.checksum = superblock_crc(&superblock);
+    } else {
+        superblock.directory_checksum = 0;
+        superblock.checksum = metadata_crc32(&superblock, 28);
+    }
 }
 
 static int normalize_name(const char *path, char name[12]) {
@@ -125,12 +144,16 @@ static int valid_superblock(const struct diskfs_superblock *value) {
             return 0;
         }
     }
-    if (value->version != DISKFS_VERSION || value->entry_count > DISKFS_MAX_FILES ||
-        value->max_files != DISKFS_MAX_FILES || value->data_start != DISKFS_DATA_START ||
+    if ((value->version != DISKFS_LEGACY_VERSION && value->version != DISKFS_VERSION) ||
+        value->entry_count > DISKFS_MAX_FILES || value->max_files != DISKFS_MAX_FILES ||
+        value->data_start != DISKFS_DATA_START ||
         value->sectors_per_file != DISKFS_FILE_SECTORS) {
         return 0;
     }
-    return value->checksum == 0 || value->checksum == metadata_crc32(value, 28);
+    if (value->version == DISKFS_LEGACY_VERSION) {
+        return value->checksum == 0 || value->checksum == metadata_crc32(value, 28);
+    }
+    return value->checksum == superblock_crc(value);
 }
 
 static int has_diskfs_magic(const struct diskfs_superblock *value) {
@@ -145,15 +168,23 @@ static int has_diskfs_magic(const struct diskfs_superblock *value) {
 static int validate_directory(const struct diskfs_superblock *sb,
                               const struct diskfs_directory *dir) {
     uint32_t count = 0;
+    int legacy = sb->version == DISKFS_LEGACY_VERSION;
     for (size_t index = 0; index < DISKFS_MAX_FILES; ++index) {
         const struct diskfs_entry *entry = &dir->entries[index];
         if (entry->flags == 0) {
             continue;
         }
-        if (entry->flags != DISKFS_ENTRY_USED || !valid_entry_name(entry->name) ||
-            entry->first_sector != DISKFS_DATA_START + index * DISKFS_FILE_SECTORS ||
+        uint32_t expected_sector = DISKFS_DATA_START + (uint32_t)index * DISKFS_FILE_SECTORS;
+        if (!legacy && (entry->flags & DISKFS_ENTRY_SECOND_SLOT) != 0) {
+            expected_sector = DISKFS_SECOND_DATA_START + (uint32_t)index * DISKFS_FILE_SECTORS;
+        }
+        if ((entry->flags & DISKFS_ENTRY_USED) == 0 ||
+            (legacy && entry->flags != DISKFS_ENTRY_USED) ||
+            (!legacy && (entry->flags & ~(DISKFS_ENTRY_USED | DISKFS_ENTRY_SECOND_SLOT)) != 0) ||
+            !valid_entry_name(entry->name) || entry->first_sector != expected_sector ||
             entry->sector_count != DISKFS_FILE_SECTORS || entry->size > DISKFS_MAX_FILE_SIZE ||
-            (entry->reserved != 0 && entry->reserved != metadata_crc32(entry, 28))) {
+            (entry->reserved != 0 && entry->reserved != metadata_crc32(entry, 28)) ||
+            (!legacy && entry->reserved != metadata_crc32(entry, 28))) {
             return -1;
         }
         ++count;
@@ -173,12 +204,16 @@ static int read_metadata(uint32_t sb_lba, uint32_t directory_lba,
         validate_directory(sb, dir) != 0) {
         return -1;
     }
+    if (sb->version >= DISKFS_VERSION &&
+        sb->directory_checksum != metadata_crc32(dir, sizeof(*dir))) {
+        return -1;
+    }
     return 1;
 }
 
 static struct diskfs_entry *find_entry(const char *name) {
     for (size_t index = 0; index < DISKFS_MAX_FILES; ++index) {
-        if (directory.entries[index].flags == DISKFS_ENTRY_USED &&
+        if ((directory.entries[index].flags & DISKFS_ENTRY_USED) != 0 &&
             strcmp(directory.entries[index].name, name) == 0) {
             return &directory.entries[index];
         }
@@ -189,10 +224,14 @@ static struct diskfs_entry *find_entry(const char *name) {
 static int sync_metadata(void) {
     ++superblock.sequence;
     update_metadata_checksums();
-    if (backup_ready &&
-        (block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &superblock) != 0 ||
-         block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &directory) != 0)) {
-        return -1;
+    if (backup_ready) {
+        if (block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &directory) != 0 ||
+            block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &superblock) != 0) {
+            return -1;
+        }
+        block_write_sector(1, &directory);
+        block_write_sector(0, &superblock);
+        return 0;
     }
     if (block_write_sector(1, &directory) != 0) {
         return -1;
@@ -207,7 +246,7 @@ static int load_files(void) {
     ramfs_clear();
     for (size_t index = 0; index < DISKFS_MAX_FILES; ++index) {
         const struct diskfs_entry *entry = &directory.entries[index];
-        if (entry->flags != DISKFS_ENTRY_USED) {
+        if ((entry->flags & DISKFS_ENTRY_USED) == 0) {
             continue;
         }
         uint8_t *data = 0;
@@ -272,6 +311,9 @@ static int diskfs_init_with_backend(int nvme_only) {
         superblock = backup_superblock;
         directory = backup_directory;
     }
+    if (superblock.version >= DISKFS_VERSION && sector_total < DISKFS_V2_MIN_SECTORS) {
+        return -1;
+    }
     active = 1;
     if (load_files() != 0) {
         active = 0;
@@ -289,7 +331,7 @@ int diskfs_init_nvme(void) {
 }
 
 int diskfs_format(void) {
-    if (!block_ready || block_sector_count() < DISKFS_BACKUP_MIN_SECTORS) {
+    if (!block_ready || block_sector_count() < DISKFS_V2_MIN_SECTORS) {
         return -1;
     }
     backup_ready = 1;
@@ -303,9 +345,9 @@ int diskfs_format(void) {
     superblock.sequence = 1;
     memset(&directory, 0, sizeof(directory));
     update_metadata_checksums();
-    if (block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &superblock) != 0 ||
-        block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &directory) != 0 ||
-        block_write_sector(0, &superblock) != 0 || block_write_sector(1, &directory) != 0) {
+    if (block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &directory) != 0 ||
+        block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &superblock) != 0 ||
+        block_write_sector(1, &directory) != 0 || block_write_sector(0, &superblock) != 0) {
         active = 0;
         return -1;
     }
@@ -314,37 +356,7 @@ int diskfs_format(void) {
     return 0;
 }
 
-int diskfs_save_file(const char *path, const void *data, size_t size) {
-    char name[12];
-    if (!active || normalize_name(path, name) != 0 || size > DISKFS_MAX_FILE_SIZE ||
-        (size > 0 && data == 0)) {
-        return -1;
-    }
-    struct diskfs_entry *entry = find_entry(name);
-    int is_new = entry == 0;
-    struct diskfs_entry previous = {0};
-    struct diskfs_entry updated;
-    if (is_new) {
-        size_t index = 0;
-        for (; index < DISKFS_MAX_FILES; ++index) {
-            if (directory.entries[index].flags == 0) {
-                entry = &directory.entries[index];
-                break;
-            }
-        }
-        if (entry == 0 || superblock.entry_count >= DISKFS_MAX_FILES) {
-            return -1;
-        }
-        memset(&updated, 0, sizeof(updated));
-        memcpy(updated.name, name, strlen(name) + 1);
-        updated.first_sector = DISKFS_DATA_START + (uint32_t)index * DISKFS_FILE_SECTORS;
-        updated.sector_count = DISKFS_FILE_SECTORS;
-        updated.flags = DISKFS_ENTRY_USED;
-    } else {
-        previous = *entry;
-        updated = *entry;
-    }
-    updated.size = (uint32_t)size;
+static int write_data_slots(uint32_t first_sector, const void *data, size_t size) {
     for (size_t sector = 0; sector < DISKFS_FILE_SECTORS; ++sector) {
         memset(sector_buffer, 0, sizeof(sector_buffer));
         size_t offset = sector * BLOCK_SECTOR_SIZE;
@@ -353,19 +365,64 @@ int diskfs_save_file(const char *path, const void *data, size_t size) {
             size_t chunk = remaining < BLOCK_SECTOR_SIZE ? remaining : BLOCK_SECTOR_SIZE;
             memcpy(sector_buffer, (const uint8_t *)data + offset, chunk);
         }
-        if (block_write_sector(updated.first_sector + (uint32_t)sector, sector_buffer) != 0) {
+        if (block_write_sector(first_sector + (uint32_t)sector, sector_buffer) != 0) {
             return -1;
         }
+    }
+    return 0;
+}
+
+int diskfs_save_file(const char *path, const void *data, size_t size) {
+    char name[12];
+    if (!active || superblock.version < DISKFS_VERSION || normalize_name(path, name) != 0 ||
+        size > DISKFS_MAX_FILE_SIZE || (size > 0 && data == 0)) {
+        return -1;
+    }
+    struct diskfs_superblock previous_superblock = superblock;
+    struct diskfs_directory previous_directory = directory;
+    struct diskfs_entry *entry = find_entry(name);
+    int is_new = entry == 0;
+    size_t index = 0;
+    if (is_new) {
+        for (; index < DISKFS_MAX_FILES; ++index) {
+            if (directory.entries[index].flags == 0) {
+                break;
+            }
+        }
+        if (index == DISKFS_MAX_FILES || superblock.entry_count >= DISKFS_MAX_FILES) {
+            return -1;
+        }
+    } else {
+        index = (size_t)(entry - directory.entries);
+    }
+
+    struct diskfs_entry updated;
+    memset(&updated, 0, sizeof(updated));
+    if (!is_new) {
+        updated = *entry;
+    }
+    memcpy(updated.name, name, strlen(name) + 1);
+    updated.sector_count = DISKFS_FILE_SECTORS;
+    updated.flags = DISKFS_ENTRY_USED;
+    if (!is_new && (entry->flags & DISKFS_ENTRY_SECOND_SLOT) != 0) {
+        updated.first_sector = DISKFS_DATA_START + (uint32_t)index * DISKFS_FILE_SECTORS;
+    } else if (!is_new) {
+        updated.first_sector = DISKFS_SECOND_DATA_START + (uint32_t)index * DISKFS_FILE_SECTORS;
+        updated.flags |= DISKFS_ENTRY_SECOND_SLOT;
+    } else {
+        updated.first_sector = DISKFS_DATA_START + (uint32_t)index * DISKFS_FILE_SECTORS;
+    }
+    updated.size = (uint32_t)size;
+    if (write_data_slots(updated.first_sector, data, size) != 0) {
+        return -1;
     }
     if (is_new) {
         ++superblock.entry_count;
     }
-    *entry = updated;
+    directory.entries[index] = updated;
     if (sync_metadata() != 0) {
-        *entry = previous;
-        if (is_new) {
-            --superblock.entry_count;
-        }
+        superblock = previous_superblock;
+        directory = previous_directory;
         return -1;
     }
     return 0;
@@ -373,22 +430,23 @@ int diskfs_save_file(const char *path, const void *data, size_t size) {
 
 int diskfs_delete_file(const char *path) {
     char name[12];
-    if (!active || normalize_name(path, name) != 0) {
+    if (!active || superblock.version < DISKFS_VERSION || normalize_name(path, name) != 0) {
         return -1;
     }
     struct diskfs_entry *entry = find_entry(name);
     if (entry == 0) {
         return -1;
     }
-    struct diskfs_entry previous = *entry;
-    uint32_t previous_count = superblock.entry_count;
-    memset(entry, 0, sizeof(*entry));
+    struct diskfs_superblock previous_superblock = superblock;
+    struct diskfs_directory previous_directory = directory;
+    size_t index = (size_t)(entry - directory.entries);
+    memset(&directory.entries[index], 0, sizeof(directory.entries[index]));
     if (superblock.entry_count > 0) {
         --superblock.entry_count;
     }
     if (sync_metadata() != 0) {
-        *entry = previous;
-        superblock.entry_count = previous_count;
+        superblock = previous_superblock;
+        directory = previous_directory;
         return -1;
     }
     return 0;
@@ -396,4 +454,8 @@ int diskfs_delete_file(const char *path) {
 
 int diskfs_is_active(void) {
     return active;
+}
+
+int diskfs_is_read_only(void) {
+    return active && superblock.version < DISKFS_VERSION;
 }

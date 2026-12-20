@@ -41,3 +41,9 @@ jobs:
           name: lumos-usb
           path: build/lumos-usb.img
           if-no-files-found: error
+      - name: Upload installable BIOS image
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumos-install
+          path: build/lumos-install.img
+          if-no-files-found: error

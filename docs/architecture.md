@@ -50,7 +50,7 @@ Le noyau est lié à `1 MiB`. La pagination identité permet au code, aux donné
 | `kernel/console.c` | Sortie unifiée VGA et série |
 | `kernel/shell.c` | Édition de ligne et commandes interactives |
 | `fs/ramfs.c` | Fichiers en RAM, listing, lecture, suppression et vidage |
-| `fs/diskfs.c` | Superblock, répertoire et persistance des fichiers ATA |
+| `fs/diskfs.c` | DiskFS v2, double slot, métadonnées redondantes et persistance des fichiers |
 | `kernel/main.c` | Ordre d’initialisation et auto-tests |
 | `drivers/gdt.*` | Descripteur GDT et rechargement des segments |
 | `drivers/idt.*` | Portes d’interruption, stubs et handler C |
@@ -123,7 +123,7 @@ keyboard IRQ1 -> tampon -> shell -> console -> VGA + COM1
                               +--> write / rm -> fs/ramfs.c + fs/diskfs.c
 ```
 
-Le RAMFS garde les entrées et les contenus dans la RAM. Les contenus sont alloués avec le heap ; `ls` énumère les entrées et `cat` retourne leur pointeur et leur taille. Au boot, `diskfs_init` utilise la couche de blocs pour lire AHCI, NVMe ou ATA PIO seulement si un disque est présent : un DiskFS valide est chargé dans le RAMFS, sinon les fichiers initiaux restent en RAM. Un contrôleur NVMe déjà actif n’est pas réinitialisé automatiquement ; `nvme reset confirm` demande cette action puis remonte DiskFS avec `diskfs_init_nvme`. Les commandes `write` et `rm` synchronisent DiskFS lorsque celui-ci est actif ; `format confirm` est la seule commande qui initialise le disque. Sur le variant graphique, `ui/server.c` dessine aussi le buffer du terminal dans une fenêtre ; la sortie série reste disponible pour les tests headless. Les métadonnées DiskFS ont des CRC32, une sequence et des copies de secours aux LBA 66/67 pour récupérer d’une copie principale corrompue. Le format et les limites de sécurité sont détaillés dans [l’étape 5](step-05-persistence.md).
+Le RAMFS garde les entrées et les contenus dans la RAM. Les contenus sont alloués avec le heap ; `ls` énumère les entrées et `cat` retourne leur pointeur et leur taille. Au boot, `diskfs_init` utilise la couche de blocs pour lire AHCI, NVMe ou ATA PIO seulement si un disque est présent : un DiskFS valide est chargé dans le RAMFS, sinon les fichiers initiaux restent en RAM. Un contrôleur NVMe déjà actif n’est pas réinitialisé automatiquement ; `nvme reset confirm` demande cette action puis remonte DiskFS avec `diskfs_init_nvme`. Les commandes `write` et `rm` synchronisent DiskFS lorsque celui-ci est actif ; `format confirm` est la seule commande qui initialise le disque. Sur le variant graphique, `ui/server.c` dessine aussi le buffer du terminal dans une fenêtre ; la sortie série reste disponible pour les tests headless. DiskFS v2 utilise deux slots de données par fichier, des CRC32, une sequence et des copies de secours aux LBA 66/67. Le nouveau contenu est écrit dans l’autre slot avant la commit des métadonnées, ce qui permet de retrouver l’ancienne version après une coupure. Les anciennes images v1 restent lisibles en lecture seule. Le format et les limites de sécurité sont détaillés dans [l’étape 5](step-05-persistence.md), et l’installation BIOS dans [l’installateur](install-bios.md).
 
 ## Bureau graphique
 

@@ -4,7 +4,7 @@
 
 Cette étape prépare le chemin matériel demandé pour une tour ancien PC : **BIOS Legacy/CSM avec un contrôleur SATA/AHCI**. Elle ajoute la detection PCI, l’activation du bus mastering et un driver AHCI utilisé par DiskFS.
 
-Le résultat validé est un **test live dans QEMU et une base pour un test live sur tour**. Ce n’est pas encore un installateur sur disque et le noyau n’a pas été testé sur le matériel physique de l’utilisateur.
+Le résultat validé est un **test live et une installation BIOS sur image dans QEMU**. L’installateur copie l’ISO hybride sur une image ou, avec une confirmation destructive explicite, sur un disque dédié. Le noyau n’a pas été testé sur le matériel physique de l’utilisateur.
 
 ## Detection PCI
 
@@ -106,16 +106,16 @@ AHCI disk persistence across reboot: OK
 5. Ne pas exécuter `format confirm` sur le disque de boot ou sur un disque contenant des données à conserver.
 6. Noter le modèle du processeur, de la carte mère, du contrôleur SATA, de la carte graphique et la quantité de RAM pour les tests suivants.
 
-L’ISO GRUB produit par le Makefile est une image hybride BIOS. La commande `make usb` produit aussi `build/lumos-usb.img`, sans écrire sur aucun périphérique. La procédure complète pour une clé USB et une tour BIOS se trouve dans [le guide de test live](live-usb-bios.md). Aucune commande d’écriture de clé ou de disque n’est exécutée par ce dépôt.
+L’ISO GRUB produit par le Makefile est une image hybride BIOS. Les commandes `make usb` et `make install-image` produisent respectivement `build/lumos-usb.img` et `build/lumos-install.img`, sans écrire sur aucun périphérique. `make test-install` vérifie le boot de cette image comme disque BIOS dans QEMU. La procédure complète, y compris le mode destructif protégé pour un disque dédié, se trouve dans [l’installateur BIOS](install-bios.md).
 
 ## Limites restantes pour une installation physique
 
-- Pas d’installateur : le noyau ne peut pas encore s’installer et booter lui-même depuis le disque SATA.
-- Pas de test sur matériel réel ; la validation QEMU ne garantit pas la compatibilité de la tour.
+- L’installateur est testé sur images QEMU, mais pas sur le matériel réel ; la validation QEMU ne garantit pas la compatibilité de la tour.
+- L’installateur copie l’ISO hybride ; il ne configure pas l’UEFI et ne gère pas les mises à jour du firmware.
 - Un seul port AHCI et un seul disque sont gérés ; pas de NCQ ni de multiplicateur de ports.
 - ABAR/BAR doit être dans les 4 premiers GiB ; les adresses MMIO hautes ne sont pas encore mappées.
 - Pas d’UEFI, de formats NVMe autres que 512/4 Kio, de USB mass storage ou de clavier USB.
 - La RAM est limitée à 64 GiB par l’allocateur et les mappings ; SMP et APIC restent absents.
-- DiskFS reste expérimental, sans journal ni protection contre une coupure pendant une écriture.
+- DiskFS v2 utilise deux slots et des métadonnées redondantes pour protéger les écritures contre une coupure, mais ne fournit pas un journal applicatif complet.
 
-La prochaine étape doit donc être soit un test live USB/CD validé sur la tour, soit un installateur disque distinct, avec sauvegarde et confirmation explicite du périphérique cible.
+La prochaine étape est une validation live puis une installation sur la tour avec sauvegarde et confirmation explicite du périphérique cible.

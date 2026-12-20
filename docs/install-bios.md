@@ -1,0 +1,57 @@
+# Installation BIOS de Lumos
+
+## Statut de stabilité
+
+Le socle de Lumos est désormais validé dans le périmètre QEMU documenté : boot BIOS, noyau 64 bits, mémoire, scheduler, shell, interface graphique, ATA PIO, AHCI et NVMe 512/4 Kio. DiskFS v2 utilise deux emplacements de données et des métadonnées redondantes pour limiter les effets d’une coupure pendant une écriture.
+
+L’ISO BIOS hybride peut aussi être copiée sur une image disque et bootée comme disque dur dans QEMU. **Cela ne constitue pas une validation sur votre tour physique.** La validation matérielle, les pilotes spécifiques à votre carte mère et le choix du bon périphérique restent à effectuer avant une installation réelle.
+
+## Construire l’image installable
+
+```sh
+make install-image
+```
+
+La commande produit `build/lumos-install.img` à partir de `build/lumos.iso`. Le test suivant copie l’ISO avec le même script que l’installation et vérifie le boot depuis une image disque dans QEMU :
+
+```sh
+make test-install
+```
+
+Aucun périphérique physique n’est utilisé par cette cible.
+
+## Installer sur une image régulière
+
+```sh
+./scripts/install-bios.sh build/lumos.iso build/lumos-install.img
+```
+
+La cible doit être un fichier régulier. Le script refuse les fichiers montés, les sources et cibles identiques et les cibles qui ne sont pas des fichiers réguliers. Il copie l’ISO hybride puis ajuste la taille de l’image à celle de la source.
+
+## Installer sur un disque dédié
+
+**Danger :** cette opération écrase la zone de boot et le contenu ISO sur le périphérique indiqué. Utilisez-la uniquement sur un disque dédié, sans données à conserver, après sauvegarde et vérification du nom du périphérique avec `lsblk`.
+
+```sh
+./scripts/install-bios.sh --device /dev/sdX --yes-I-UNDERSTAND-DESTRUCTIVE build/lumos.iso
+```
+
+Remplacez `/dev/sdX` par le disque entier, pas par une partition. Le script exige :
+
+- que la cible soit un périphérique bloc ;
+- le drapeau de confirmation destructif explicite ;
+- l’absence de système de fichiers monté sur le disque ou ses partitions lorsqu’`lsblk` est disponible ;
+- un périphérique de type `disk` avec `lsblk`, afin de refuser les partitions.
+
+Le script ne demande pas les droits root ; utilisez vos privilèges habituels après avoir vérifié la cible. Ne lancez jamais cette commande dans les tests automatiques. Lumos ne prend pas en charge l’UEFI dans cette version.
+
+## Disque de données DiskFS
+
+L’installation BIOS et DiskFS sont deux opérations distinctes. `format confirm` dans le shell initialise une **zone de données dédiée** DiskFS v2 ; il n’installe pas le système et ne doit jamais être utilisé sur le disque de boot ou sur des données à conserver. DiskFS v2 exige au moins 132 secteurs de 512 octets. Les anciennes images v1 restent lisibles mais sont en lecture seule.
+
+## Limites de validation
+
+- Tests effectués : QEMU avec images RAW jetables, boot CD et boot disque BIOS.
+- Non testé automatiquement : tour physique, clé USB physique, UEFI, SMP, USB mass storage et cartes SD.
+- DiskFS v2 réduit le risque de fichier partiel après coupure, mais ne fournit pas un journal applicatif complet ni une garantie contre toute panne matérielle.
+- Sauvegardez toujours les données avant une installation ou un formatage.

@@ -13,5 +13,6 @@ int diskfs_format(void);
 int diskfs_save_file(const char *name, const void *data, size_t size);
 int diskfs_delete_file(const char *name);
 int diskfs_is_active(void);
+int diskfs_is_read_only(void);
 
 #endif

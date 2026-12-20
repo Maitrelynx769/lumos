@@ -43,7 +43,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso usb run run-headless run-text test test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-usb test-high-memory clean
+.PHONY: all kernel text-kernel iso usb install-image run run-headless run-text test test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-install test-usb test-high-memory clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -55,8 +55,13 @@ iso: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso
 
 usb: $(BUILD_DIR)/lumos-usb.img
 
+install-image: $(BUILD_DIR)/lumos-install.img
+
 $(BUILD_DIR)/lumos-usb.img: $(BUILD_DIR)/lumos.iso
-	cp $< $@
+	./scripts/install-bios.sh $< $@
+
+$(BUILD_DIR)/lumos-install.img: $(BUILD_DIR)/lumos.iso
+	./scripts/install-bios.sh $< $@
 
 $(BUILD_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -97,7 +102,7 @@ run-headless: $(BUILD_DIR)/lumos.iso
 run-text: $(BUILD_DIR)/lumos-text.iso
 	$(QEMU) -cdrom $(BUILD_DIR)/lumos-text.iso -m 128M -serial stdio -no-reboot
 
-test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-usb
+test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-install test-usb
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'GUI: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
 
@@ -124,6 +129,12 @@ test-nvme-recovery: $(BUILD_DIR)/lumos-text.iso
 
 test-nvme-4k-recovery: $(BUILD_DIR)/lumos-text.iso
 	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-nvme-4k-recovery nvme4k recover
+
+test-atomic: $(BUILD_DIR)/lumos-text.iso
+	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-atomic ata atomic
+
+test-install: $(BUILD_DIR)/lumos-install.img
+	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-install.img $(BUILD_DIR)/test-install.log 'GUI: OK' disk
 
 test-usb: $(BUILD_DIR)/lumos-usb.img
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-usb.img $(BUILD_DIR)/test-usb.log 'GUI: OK' disk

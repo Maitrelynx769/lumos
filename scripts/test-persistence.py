@@ -107,14 +107,82 @@ def stop_qemu(process, connection):
     process.stderr.close()
 
 
+def wait_diskfs_mounted(log, backend):
+    if backend in ("nvme", "nvme4k"):
+        wait_for(log, "NVMe controller reset and DiskFS mounted")
+    else:
+        wait_for(log, "DiskFS: mounted, persistent files loaded")
+
+
+def run_atomic(qemu, image, disk, prefix, backend):
+    first_log = prefix + "-atomic-first.log"
+    second_log = prefix + "-atomic-second.log"
+    third_log = prefix + "-atomic-third.log"
+    fourth_log = prefix + "-atomic-fourth.log"
+
+    process, connection = start_qemu(qemu, image, disk, first_log, backend)
+    try:
+        prepare_diskfs(connection, first_log, backend)
+        send_text(connection, "format confirm\n")
+        wait_for(first_log, "Data disk formatted")
+        send_text(connection, "write hello.txt old-data\n")
+        wait_for(first_log, "written to RAMFS and disk")
+    finally:
+        stop_qemu(process, connection)
+
+    metadata = {}
+    with open(disk, "rb") as stream:
+        for lba in (0, 1, 66, 67):
+            stream.seek(lba * 512)
+            metadata[lba] = stream.read(512)
+
+    process, connection = start_qemu(qemu, image, disk, second_log, backend)
+    try:
+        prepare_diskfs(connection, second_log, backend)
+        wait_diskfs_mounted(second_log, backend)
+        send_text(connection, "write hello.txt new-data\n")
+        wait_for(second_log, "written to RAMFS and disk")
+        send_text(connection, "cat hello.txt\n")
+        wait_for(second_log, "\nnew-data\n")
+    finally:
+        stop_qemu(process, connection)
+
+    process, connection = start_qemu(qemu, image, disk, third_log, backend)
+    try:
+        prepare_diskfs(connection, third_log, backend)
+        wait_diskfs_mounted(third_log, backend)
+        send_text(connection, "cat hello.txt\n")
+        wait_for(third_log, "\nnew-data\n")
+    finally:
+        stop_qemu(process, connection)
+
+    with open(disk, "r+b") as stream:
+        for lba, data in metadata.items():
+            stream.seek(lba * 512)
+            stream.write(data)
+        stream.seek(68 * 512)
+        stream.write(b"X" * 512)
+
+    process, connection = start_qemu(qemu, image, disk, fourth_log, backend)
+    try:
+        prepare_diskfs(connection, fourth_log, backend)
+        wait_diskfs_mounted(fourth_log, backend)
+        send_text(connection, "cat hello.txt\n")
+        wait_for(fourth_log, "\nold-data\n")
+    finally:
+        stop_qemu(process, connection)
+    print("DiskFS interrupted-write fallback: OK")
+
+
 def main():
     if (len(sys.argv) not in (3, 4, 5) or
-            (len(sys.argv) >= 4 and sys.argv[3] not in ("ahci", "nvme", "nvme4k")) or
-            (len(sys.argv) == 5 and sys.argv[4] != "recover")):
-        print("usage: test-persistence.py IMAGE WORK_PREFIX [ahci|nvme|nvme4k] [recover]", file=sys.stderr)
+            (len(sys.argv) >= 4 and sys.argv[3] not in ("ata", "ahci", "nvme", "nvme4k")) or
+            (len(sys.argv) == 5 and sys.argv[4] not in ("recover", "atomic"))):
+        print("usage: test-persistence.py IMAGE WORK_PREFIX [ata|ahci|nvme|nvme4k] [recover|atomic]", file=sys.stderr)
         return 2
     backend = sys.argv[3] if len(sys.argv) >= 4 else ""
-    recover = len(sys.argv) == 5
+    mode = sys.argv[4] if len(sys.argv) == 5 else ""
+    recover = mode == "recover"
     image = os.path.abspath(sys.argv[1])
     prefix = os.path.abspath(sys.argv[2])
     disk = prefix + ".img"
@@ -125,6 +193,9 @@ def main():
         stream.truncate(1024 * 1024)
     qemu = os.environ.get("QEMU", "qemu-system-x86_64")
     try:
+        if mode == "atomic":
+            run_atomic(qemu, image, disk, prefix, backend)
+            return 0
         process, connection = start_qemu(qemu, image, disk, first_log, backend)
         try:
             prepare_diskfs(connection, first_log, backend)
@@ -140,10 +211,7 @@ def main():
         process, connection = start_qemu(qemu, image, disk, second_log, backend)
         try:
             prepare_diskfs(connection, second_log, backend)
-            if backend in ("nvme", "nvme4k"):
-                wait_for(second_log, "NVMe controller reset and DiskFS mounted")
-            else:
-                wait_for(second_log, "DiskFS: mounted, persistent files loaded")
+            wait_diskfs_mounted(second_log, backend)
             send_text(connection, "cat hello.txt\n")
             wait_for(second_log, "\npersisted-data\n")
             send_text(connection, "ls\n")
@@ -158,10 +226,7 @@ def main():
             process, connection = start_qemu(qemu, image, disk, recovery_log, backend)
             try:
                 prepare_diskfs(connection, recovery_log, backend)
-                if backend in ("nvme", "nvme4k"):
-                    wait_for(recovery_log, "NVMe controller reset and DiskFS mounted")
-                else:
-                    wait_for(recovery_log, "DiskFS: mounted, persistent files loaded")
+                wait_diskfs_mounted(recovery_log, backend)
                 send_text(connection, "cat hello.txt\n")
                 wait_for(recovery_log, "\npersisted-data\n")
             finally:

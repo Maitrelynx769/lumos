@@ -66,7 +66,7 @@ LBA DiskFS 8–15  -> bloc NVMe 1
 ...
 ```
 
-La lecture lit le bloc natif complet puis copie les 512 octets demandés. L’écriture fait d’abord une lecture du bloc, remplace seulement le secteur cible, puis réécrit le bloc complet avec FUA. Les autres secteurs du bloc sont donc préservés, mais cette opération n’est pas atomique et ne remplace pas un journal DiskFS.
+La lecture lit le bloc natif complet puis copie les 512 octets demandés. L’écriture fait d’abord une lecture du bloc, remplace seulement le secteur cible, puis réécrit le bloc complet avec FUA. Les autres secteurs du bloc sont donc préservés, mais cette lecture-modification-écriture n’est pas atomique au niveau du namespace. DiskFS v2 utilise ses deux slots pour éviter d’exposer un fichier partiellement réécrit.
 
 ## Lectures, écritures et FUA
 
@@ -104,5 +104,5 @@ Le scénario commun est `nvme reset confirm`, puis `format confirm`, l’écritu
 - Pas d’autres formats de blocs, de namespaces multiples ou de namespaces en lecture seule.
 - BAR doit être dans les 4 premiers GiB ; pas de mapping MMIO haut.
 - Reset du contrôleur après GRUB uniquement sur confirmation explicite `nvme reset confirm`, à valider prudemment sur matériel réel.
-- Pas de NVMe-over-Fabrics, USB, carte SD ou installateur disque.
-- Pas de test sur le matériel physique de l’utilisateur.
+- Pas de NVMe-over-Fabrics, USB ou carte SD.
+- L’installateur BIOS est testé sur images QEMU, mais pas sur le matériel physique de l’utilisateur.

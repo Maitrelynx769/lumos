@@ -4,7 +4,7 @@
 
 `make usb` crée `build/lumos-usb.img`, une copie de l’ISO hybride BIOS `build/lumos.iso`. Ce fichier peut être écrit sur une **clé USB** pour tester Lumos sans installer de système sur le disque SATA.
 
-Le boot du noyau ne fait que des lectures disque. Il ne formate pas le disque et n’installe pas GRUB sur la tour. Les commandes `write`, `rm` et `format confirm` ne doivent pas être utilisées sur un disque physique pendant ce test, sauf si tu as explicitement identifié un disque de données dédié et sauvegardé.
+Le boot du noyau ne fait que des lectures disque. Il ne formate pas le disque ; l’installation du chargeur BIOS est une opération distincte effectuée par le script hôte documenté dans [l’installateur](install-bios.md). Les commandes `write`, `rm` et `format confirm` ne doivent pas être utilisées sur un disque physique pendant ce test, sauf si tu as explicitement identifié un disque de données dédié et sauvegardé.
 
 ## 1. Produire l’image
 
@@ -74,7 +74,7 @@ Puis le shell `lumos>` doit apparaître. Tu peux utiliser `help`, `ls` et `cat h
 
 Ne lance pas `format confirm`. Pour un simple test live, évite aussi `write` et `rm` sur un disque physique : si un ancien DiskFS valide est présent, ces commandes peuvent modifier ses données.
 
-Éteins la tour, retire la clé USB et redémarre sur le disque existant. L’installation de Lumos sur le disque SATA reste une étape séparée, avec sauvegarde et confirmation explicite du périphérique cible.
+Éteins la tour, retire la clé USB et redémarre sur le disque existant. L’installation de Lumos sur le disque SATA est une opération séparée, documentée dans [l’installateur BIOS](install-bios.md), avec sauvegarde et confirmation explicite du périphérique cible.
 
 ## Limites à connaître
 
@@ -82,6 +82,6 @@ Ne lance pas `format confirm`. Pour un simple test live, évite aussi `write` et
 - Un seul port AHCI et un seul disque sont pris en charge.
 - ABAR doit être dans les 4 premiers GiB.
 - Pas de formats NVMe autres que 512/4 Kio, USB mass storage, clavier USB, UEFI, SMP ou APIC.
-- DiskFS est expérimental et sans journal ; il ne faut pas l’utiliser sur le disque système.
+- DiskFS v2 utilise des slots redondants, mais il ne faut pas l’utiliser sur le disque système sans sauvegarde et sans avoir validé le backend matériel.
 
 Voir aussi [le chemin technique BIOS/AHCI](step-06-bios-ahci.md).

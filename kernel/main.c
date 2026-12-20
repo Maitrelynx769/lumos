@@ -44,9 +44,9 @@ static int wait_for_scheduler(void) {
 void kmain(uint32_t magic, uint32_t information) {
     serial_init();
     vga_init();
-    serial_puts("LUMOS boot: step 5\n");
+    serial_puts("LUMOS boot: stable QEMU profile\n");
     vga_set_color(0x0F, 0x01);
-    vga_puts("LUMOS / ETAPE 5\n");
+    vga_puts("LUMOS / STABLE QEMU\n");
     vga_puts("Long mode 64 bits / Multiboot2\n");
 
     if (magic != MULTIBOOT2_BOOTLOADER_MAGIC) {
@@ -193,8 +193,8 @@ void kmain(uint32_t magic, uint32_t information) {
     vga_puts("VGA text mode: OK\n");
 #endif
 
-    vga_puts("Lumos step 5 is running.\n");
-    serial_puts("Lumos step 5 is running.\n");
+    vga_puts("Lumos stable QEMU profile is running.\n");
+    serial_puts("Lumos stable QEMU profile is running.\n");
     serial_puts("Keyboard: ready\n");
     shell_run();
 }

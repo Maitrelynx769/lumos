@@ -119,8 +119,13 @@ static void write_file_command(char *args) {
     *text++ = '\0';
     text = skip_spaces(text);
     size_t size = strlen(text);
+    int read_only = diskfs_is_active() && diskfs_is_read_only();
     if (ramfs_write_file(args, text, size) != 0) {
         console_puts("write: invalid name or RAMFS error\n");
+        return;
+    }
+    if (read_only) {
+        console_puts("written to RAM only; legacy DiskFS is read-only\n");
         return;
     }
     if (diskfs_is_active()) {
@@ -139,8 +144,13 @@ static void remove_file_command(const char *path) {
         console_puts("usage: rm <file>\n");
         return;
     }
+    int read_only = diskfs_is_active() && diskfs_is_read_only();
     if (ramfs_remove_file(path) != 0) {
         console_puts("rm: file not found\n");
+        return;
+    }
+    if (read_only) {
+        console_puts("removed from RAM only; legacy DiskFS is read-only\n");
         return;
     }
     if (diskfs_is_active() && diskfs_delete_file(path) != 0) {
@@ -226,7 +236,7 @@ static void shell_execute(char *line) {
 void shell_run(void) {
     char line[SHELL_LINE_MAX];
     size_t length = 0;
-    console_puts("Lumos step 5: shell + RAMFS + disk persistence\n");
+    console_puts("Lumos shell: RAMFS + DiskFS v2\n");
     console_puts("Type 'help' for commands.\n");
     console_puts(SHELL_PROMPT);
     for (;;) {
