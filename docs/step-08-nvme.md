@@ -2,9 +2,9 @@
 
 ## Périmètre
 
-L’étape 8 ajoute la detection PCI des contrôleurs NVMe et un accès DiskFS via la couche de blocs. Le sous-ensemble implémenté utilise **un namespace (NSID 1)** avec des secteurs natifs de **512 octets ou 4 Kio**. Le format 4 Kio est émulé en huit secteurs de 512 octets pour rester compatible avec DiskFS.
+L’étape 8 ajoute la detection PCI des contrôleurs NVMe et un accès DiskFS via la couche de blocs. Le driver énumère jusqu’à **16 namespaces** et en sélectionne un à la fois, avec des secteurs natifs de **512 octets ou 4 Kio**. Le format 4 Kio est émulé en huit secteurs de 512 octets pour rester compatible avec DiskFS.
 
-Ce backend ne rend pas Lumos compatible avec tous les stockages. Les autres formats de blocs, les namespaces multiples, USB mass storage et les cartes SD ne sont pas couverts par cette étape.
+Ce backend ne rend pas Lumos compatible avec tous les stockages. Les autres formats de blocs, la gestion de plusieurs contrôleurs simultanés, USB mass storage et les cartes SD ne sont pas couverts par cette étape.
 
 **Avertissement matériel :** si `CC.EN` est actif après le handoff GRUB, le driver ne réinitialise pas automatiquement le contrôleur. Il signale ce contrôleur actif et laisse DiskFS indisponible jusqu’à ce que l’utilisateur tape `nvme reset confirm` dans le shell. Cette commande explicite réinitialise le contrôleur, puis remonte DiskFS via NVMe ; elle ne formate pas le disque. Une réinitialisation peut cependant perturber un autre système qui utilise le contrôleur : sur une tour physique, utiliser d’abord un disque de test et une sauvegarde.
 
@@ -21,7 +21,7 @@ PCI NVMe
   +-- reset seulement après `nvme reset confirm`
   +-- configuration des files admin
   +-- activation du contrôleur
-  +-- Identify Namespace NSID 1
+  +-- Identify Namespaces (NSID 1–16)
   +-- création des files I/O CQ et SQ
   |
   v
@@ -48,7 +48,7 @@ Les doorbells sont calculés avec le stride de `CAP.DSTRD`. Les completions sont
 
 ## Identify Namespace
 
-La commande Identify Namespace utilise NSID 1 et une page de 4 Kio comme destination PRP. Le driver lit :
+La commande Identify Namespace est envoyée pour chaque NSID candidat avec une page de 4 Kio comme destination PRP. Le driver lit :
 
 - `NSZE/NCAP`, exprimés en blocs logiques ;
 - `FLBAS`, pour choisir l’entrée LBAF active ;
@@ -68,6 +68,20 @@ LBA DiskFS 8–15  -> bloc NVMe 1
 
 La lecture lit le bloc natif complet puis copie les 512 octets demandés. L’écriture fait d’abord une lecture du bloc, remplace seulement le secteur cible, puis réécrit le bloc complet avec FUA. Les autres secteurs du bloc sont donc préservés, mais cette lecture-modification-écriture n’est pas atomique au niveau du namespace. DiskFS v2 utilise ses deux slots pour éviter d’exposer un fichier partiellement réécrit.
 
+## Énumération et sélection des namespaces
+
+À l’initialisation du contrôleur, le driver interroge `Identify Namespace` pour les NSID 1 à 16. Un namespace est retenu si sa capacité est non nulle et si son format de secteur est 512 octets ou 4 Kio. Le premier namespace valide devient actif au boot.
+
+Le shell expose :
+
+```text
+nvme namespaces     liste les NSID, leurs capacités et le namespace actif
+nvme use <nsid>     sélectionne un namespace et remonte DiskFS avec lui
+nvme reset confirm  réinitialise un contrôleur actif après confirmation
+```
+
+`nvme use` change uniquement le namespace logique utilisé par les files I/O ; il ne réinitialise pas le contrôleur. DiskFS est remonté immédiatement, ce qui permet de tester des données indépendantes sur deux namespaces. Un seul namespace est actif à la fois et un seul contrôleur NVMe est géré à la fois.
+
 ## Lectures, écritures et FUA
 
 Les commandes I/O utilisent :
@@ -84,6 +98,8 @@ make test-nvme
 make test-nvme-4k
 make test-nvme-recovery
 make test-nvme-4k-recovery
+make test-nvme-namespaces
+make test-nvme-4k-namespaces
 ```
 
 Le test 512 octets utilise :
@@ -96,12 +112,12 @@ Le test 512 octets utilise :
 
 Le test `nvme4k` ajoute `logical_block_size=4096,physical_block_size=4096` au namespace. Il exécute le même scénario et attend `NVME4K disk persistence across reboot: OK` pour ce variant. Le test 512 octets attend `NVME disk persistence across reboot: OK`.
 
-Le scénario commun est `nvme reset confirm`, puis `format confirm`, l’écriture de `hello.txt`, l’arrêt de QEMU, le second boot avec la même image, une nouvelle `nvme reset confirm` et la relecture. Les tests de récupération corrompent aussi la copie principale des métadonnées avant le boot. `make test` exécute les deux variants et leurs tests de récupération. Aucun disque physique n’est accédé.
+Le scénario commun est `nvme reset confirm`, puis `format confirm`, l’écriture de `hello.txt`, l’arrêt de QEMU, le second boot avec la même image, une nouvelle `nvme reset confirm` et la relecture. Les tests de récupération corrompent aussi la copie principale des métadonnées avant le boot. Les tests `nvme2` et `nvme4k2` attachent deux images à `NSID 1` et `NSID 2`, vérifient `nvme namespaces`, puis écrivent des données différentes et changent de namespace après reboot. `make test` exécute ces variants. Aucun disque physique n’est accédé.
 
 ## Limites restantes
 
-- Un seul namespace, NSID 1 ; formats natifs de 512 octets ou 4 Kio émulé.
-- Pas d’autres formats de blocs, de namespaces multiples ou de namespaces en lecture seule.
+- Jusqu’à 16 namespaces énumérés, un seul actif à la fois ; formats natifs de 512 octets ou 4 Kio émulé.
+- Un seul contrôleur NVMe géré à la fois ; pas d’autres formats de blocs ou de namespaces en lecture seule.
 - BAR doit être dans les 4 premiers GiB ; pas de mapping MMIO haut.
 - Reset du contrôleur après GRUB uniquement sur confirmation explicite `nvme reset confirm`, à valider prudemment sur matériel réel.
 - Pas de NVMe-over-Fabrics, USB ou carte SD.

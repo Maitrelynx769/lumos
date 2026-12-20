@@ -41,6 +41,8 @@ static void print_help(void) {
         "  write <file> <text>  write a file (2048 bytes max)\n"
         "  rm <file>      remove a file\n"
         "  nvme reset confirm  reset active NVMe controller and mount DiskFS\n"
+        "  nvme namespaces     list NVMe namespaces\n"
+        "  nvme use <nsid>     select namespace and mount DiskFS\n"
         "  format confirm erase and format the data disk\n");
 }
 
@@ -160,6 +162,65 @@ static void remove_file_command(const char *path) {
     console_puts("removed\n");
 }
 
+static int parse_decimal(const char *text, uint32_t *value) {
+    if (text == 0 || *text == '\0' || value == 0) {
+        return -1;
+    }
+    uint64_t parsed = 0;
+    while (*text != '\0') {
+        if (*text < '0' || *text > '9') {
+            return -1;
+        }
+        parsed = parsed * 10 + (uint32_t)(*text - '0');
+        if (parsed > 0xFFFFFFFFULL) {
+            return -1;
+        }
+        ++text;
+    }
+    *value = (uint32_t)parsed;
+    return 0;
+}
+
+static void print_nvme_namespaces(void) {
+    uint32_t count = nvme_namespace_count();
+    if (count == 0) {
+        console_puts("nvme: no initialized controller\n");
+        return;
+    }
+    for (uint32_t index = 0; index < count; ++index) {
+        uint32_t nsid = nvme_namespace_id(index);
+        console_puts("NSID ");
+        console_print_decimal(nsid);
+        console_puts(": ");
+        console_print_decimal(nvme_namespace_sectors(index));
+        console_puts(" sectors, ");
+        console_print_decimal(nvme_namespace_sector_size(index));
+        console_puts(" bytes");
+        if (nsid == nvme_current_namespace()) {
+            console_puts(" (active)");
+        }
+        console_putc('\n');
+    }
+}
+
+static void use_nvme_namespace(const char *args) {
+    uint32_t nsid;
+    if (parse_decimal(args, &nsid) != 0 || nvme_select_namespace(nsid) != 0) {
+        console_puts("nvme: invalid namespace or controller not initialized\n");
+        return;
+    }
+    int status = diskfs_init_nvme();
+    console_puts("NVMe namespace ");
+    console_print_decimal(nsid);
+    if (status == 1) {
+        console_puts(" selected and DiskFS mounted\n");
+    } else if (status == 0) {
+        console_puts(" selected; DiskFS is not active\n");
+    } else {
+        console_puts(" selected; DiskFS error\n");
+    }
+}
+
 static void shell_execute(char *line) {
     char *command = skip_spaces(line);
     trim_trailing(command);
@@ -204,19 +265,26 @@ static void shell_execute(char *line) {
     } else if (strcmp(command, "rm") == 0) {
         remove_file_command(args);
     } else if (strcmp(command, "nvme") == 0) {
-        if (strcmp(args, "reset confirm") != 0) {
-            console_puts("usage: nvme reset confirm\n");
-        } else if (nvme_reset_confirm() != 0) {
-            console_puts("nvme: controller reset or initialization failed\n");
-        } else {
-            int status = diskfs_init_nvme();
-            if (status == 1) {
-                console_puts("NVMe controller reset and DiskFS mounted\n");
-            } else if (status == 0) {
-                console_puts("NVMe controller reset; DiskFS is not active\n");
+        if (strcmp(args, "reset confirm") == 0) {
+            if (nvme_reset_confirm() != 0) {
+                console_puts("nvme: controller reset or initialization failed\n");
             } else {
-                console_puts("NVMe controller reset; DiskFS error\n");
+                int status = diskfs_init_nvme();
+                if (status == 1) {
+                    console_puts("NVMe controller reset and DiskFS mounted\n");
+                } else if (status == 0) {
+                    console_puts("NVMe controller reset; DiskFS is not active\n");
+                } else {
+                    console_puts("NVMe controller reset; DiskFS error\n");
+                }
             }
+        } else if (strcmp(args, "namespaces") == 0) {
+            print_nvme_namespaces();
+        } else if (strlen(args) > 4 && args[0] == 'u' && args[1] == 's' &&
+                   args[2] == 'e' && args[3] == ' ') {
+            use_nvme_namespace(skip_spaces(args + 4));
+        } else {
+            console_puts("usage: nvme reset confirm | namespaces | use <nsid>\n");
         }
     } else if (strcmp(command, "format") == 0) {
         if (strcmp(args, "confirm") != 0) {

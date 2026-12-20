@@ -58,7 +58,7 @@ Le noyau est lié à `1 MiB`. La pagination identité permet au code, aux donné
 | `drivers/timer.c` | PIT canal 0 et compteur de ticks |
 | `drivers/ata.c` | IDENTIFY, lecture/écriture PIO LBA28 et cache flush |
 | `drivers/ahci.c` | PCI, registres AHCI, DMA SATA et FLUSH CACHE |
-| `drivers/nvme.c` | PCI, files NVMe, Identify Namespace, DMA et FUA |
+| `drivers/nvme.c` | PCI, files NVMe, énumération/sélection de namespaces, DMA et FUA |
 | `drivers/block.c` | Sélection du backend AHCI, NVMe ou ATA PIO pour DiskFS |
 | `drivers/keyboard.c` | Scancode set 1 et tampon de caractères |
 | `drivers/mouse.c` | Paquets PS/2, boutons et position du curseur |

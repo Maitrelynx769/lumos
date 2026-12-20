@@ -30,9 +30,13 @@ def send_text(connection, text):
         time.sleep(0.08)
 
 
+def is_nvme_backend(backend):
+    return backend in ("nvme", "nvme4k", "nvme2", "nvme4k2")
+
+
 def prepare_diskfs(connection, log, backend):
     wait_for(log, "lumos> ")
-    if backend in ("nvme", "nvme4k"):
+    if is_nvme_backend(backend):
         send_text(connection, "nvme reset confirm\n")
         wait_for(log, "NVMe controller reset")
 
@@ -51,15 +55,24 @@ def start_qemu(qemu, image, disk, log, backend=""):
             "-drive", "if=none,id=lumos_disk,file=" + disk + ",format=raw",
             "-device", "ide-hd,drive=lumos_disk,bus=lumos_ahci.0",
         ]
-    elif backend in ("nvme", "nvme4k"):
+    elif backend in ("nvme", "nvme4k", "nvme2", "nvme4k2"):
+        four_k = backend in ("nvme4k", "nvme4k2")
         namespace = "nvme-ns,drive=lumos_disk,nsid=1"
-        if backend == "nvme4k":
+        if four_k:
             namespace += ",logical_block_size=4096,physical_block_size=4096"
         command += [
             "-device", "nvme,serial=lumos",
             "-drive", "if=none,id=lumos_disk,file=" + disk + ",format=raw",
             "-device", namespace,
         ]
+        if backend in ("nvme2", "nvme4k2"):
+            second_namespace = "nvme-ns,drive=lumos_disk2,nsid=2"
+            if four_k:
+                second_namespace += ",logical_block_size=4096,physical_block_size=4096"
+            command += [
+                "-drive", "if=none,id=lumos_disk2,file=" + disk + ".second,format=raw",
+                "-device", second_namespace,
+            ]
     else:
         command += ["-drive", "file=" + disk + ",format=raw,if=ide"]
     command += [
@@ -108,7 +121,7 @@ def stop_qemu(process, connection):
 
 
 def wait_diskfs_mounted(log, backend):
-    if backend in ("nvme", "nvme4k"):
+    if is_nvme_backend(backend):
         wait_for(log, "NVMe controller reset and DiskFS mounted")
     else:
         wait_for(log, "DiskFS: mounted, persistent files loaded")
@@ -174,11 +187,58 @@ def run_atomic(qemu, image, disk, prefix, backend):
     print("DiskFS interrupted-write fallback: OK")
 
 
+def run_namespaces(qemu, image, disk, prefix, backend):
+    first_log = prefix + "-namespaces-first.log"
+    second_log = prefix + "-namespaces-second.log"
+    third_log = prefix + "-namespaces-third.log"
+
+    process, connection = start_qemu(qemu, image, disk, first_log, backend)
+    try:
+        prepare_diskfs(connection, first_log, backend)
+        send_text(connection, "nvme namespaces\n")
+        wait_for(first_log, "NSID 1")
+        wait_for(first_log, "NSID 2")
+        send_text(connection, "nvme use 1\n")
+        wait_for(first_log, "NVMe namespace 1 selected")
+        send_text(connection, "format confirm\n")
+        wait_for(first_log, "Data disk formatted")
+        send_text(connection, "write hello.txt first-data\n")
+        wait_for(first_log, "written to RAMFS and disk")
+    finally:
+        stop_qemu(process, connection)
+
+    process, connection = start_qemu(qemu, image, disk, second_log, backend)
+    try:
+        prepare_diskfs(connection, second_log, backend)
+        send_text(connection, "nvme use 2\n")
+        wait_for(second_log, "NVMe namespace 2 selected")
+        send_text(connection, "format confirm\n")
+        wait_for(second_log, "Data disk formatted")
+        send_text(connection, "write hello.txt second-data\n")
+        wait_for(second_log, "written to RAMFS and disk")
+    finally:
+        stop_qemu(process, connection)
+
+    process, connection = start_qemu(qemu, image, disk, third_log, backend)
+    try:
+        prepare_diskfs(connection, third_log, backend)
+        wait_diskfs_mounted(third_log, backend)
+        send_text(connection, "cat hello.txt\n")
+        wait_for(third_log, "\nfirst-data\n")
+        send_text(connection, "nvme use 2\n")
+        wait_for(third_log, "NVMe namespace 2 selected and DiskFS mounted")
+        send_text(connection, "cat hello.txt\n")
+        wait_for(third_log, "\nsecond-data\n")
+    finally:
+        stop_qemu(process, connection)
+    print("NVMe multiple namespaces: OK")
+
+
 def main():
     if (len(sys.argv) not in (3, 4, 5) or
-            (len(sys.argv) >= 4 and sys.argv[3] not in ("ata", "ahci", "nvme", "nvme4k")) or
-            (len(sys.argv) == 5 and sys.argv[4] not in ("recover", "atomic"))):
-        print("usage: test-persistence.py IMAGE WORK_PREFIX [ata|ahci|nvme|nvme4k] [recover|atomic]", file=sys.stderr)
+            (len(sys.argv) >= 4 and sys.argv[3] not in ("ata", "ahci", "nvme", "nvme4k", "nvme2", "nvme4k2")) or
+            (len(sys.argv) == 5 and sys.argv[4] not in ("recover", "atomic", "namespaces"))):
+        print("usage: test-persistence.py IMAGE WORK_PREFIX [ata|ahci|nvme|nvme4k|nvme2|nvme4k2] [recover|atomic|namespaces]", file=sys.stderr)
         return 2
     backend = sys.argv[3] if len(sys.argv) >= 4 else ""
     mode = sys.argv[4] if len(sys.argv) == 5 else ""
@@ -191,10 +251,16 @@ def main():
     recovery_log = prefix + "-recovery.log"
     with open(disk, "wb") as stream:
         stream.truncate(1024 * 1024)
+    if mode == "namespaces":
+        with open(disk + ".second", "wb") as stream:
+            stream.truncate(1024 * 1024)
     qemu = os.environ.get("QEMU", "qemu-system-x86_64")
     try:
         if mode == "atomic":
             run_atomic(qemu, image, disk, prefix, backend)
+            return 0
+        if mode == "namespaces":
+            run_namespaces(qemu, image, disk, prefix, backend)
             return 0
         process, connection = start_qemu(qemu, image, disk, first_log, backend)
         try:

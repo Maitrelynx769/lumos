@@ -52,6 +52,6 @@ L’installation BIOS et DiskFS sont deux opérations distinctes. `format confir
 ## Limites de validation
 
 - Tests effectués : QEMU avec images RAW jetables, boot CD et boot disque BIOS.
-- Non testé automatiquement : tour physique, clé USB physique, UEFI, SMP, USB mass storage et cartes SD.
+- Non testé automatiquement : tour physique, clé USB physique, UEFI, SMP, USB mass storage, cartes SD et plusieurs contrôleurs NVMe simultanés.
 - DiskFS v2 réduit le risque de fichier partiel après coupure, mais ne fournit pas un journal applicatif complet ni une garantie contre toute panne matérielle.
 - Sauvegardez toujours les données avant une installation ou un formatage.

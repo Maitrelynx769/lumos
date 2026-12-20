@@ -80,13 +80,14 @@ Le socle QEMU est stable pour les fonctionnalités documentées, y compris avec 
 
 ### Étape 8 — NVMe 512 et 4 Kio
 
-- Detection PCI NVMe, files admin et I/O, Identify Namespace et doorbells.
+- Detection PCI NVMe, files admin et I/O, énumération de jusqu’à 16 namespaces et doorbells.
 - Lectures/écritures DMA avec FUA et persistance validée après redémarrage QEMU.
 - Émulation de huit secteurs de 512 octets par bloc natif de 4 Kio avec lecture-modification-écriture.
 - Backend `nvme` sélectionné dans la couche de blocs après AHCI et avant ATA PIO.
-- Tests `make test-nvme`, `make test-nvme-4k` et leurs variants de récupération intégrés à `make test` avec des images RAW jetables.
+- Commandes `nvme namespaces` et `nvme use <nsid>` pour sélectionner le namespace et remonter DiskFS.
+- Tests `make test-nvme`, `make test-nvme-4k`, leurs variants de récupération et les tests à deux namespaces intégrés à `make test` avec des images RAW jetables.
 - Un contrôleur NVMe déjà actif n’est pas réinitialisé automatiquement : la commande shell `nvme reset confirm` est nécessaire pour le réinitialiser et remonter DiskFS.
-- Limites : NSID 1, formats 512/4 Kio, BAR bas et reset du contrôleur après GRUB à valider prudemment sur matériel réel.
+- Limites : un contrôleur et un namespace actifs à la fois, formats 512/4 Kio, BAR bas et reset du contrôleur après GRUB à valider prudemment sur matériel réel.
 
 ## Arborescence
 
@@ -164,6 +165,8 @@ make test-nvme-4k
 make test-recovery
 make test-nvme-recovery
 make test-nvme-4k-recovery
+make test-nvme-namespaces
+make test-nvme-4k-namespaces
 make test-atomic
 make test-install
 make test-usb
@@ -171,7 +174,7 @@ make test-high-memory
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-nvme-namespaces` et `make test-nvme-4k-namespaces` vérifient ensuite deux namespaces avec des données indépendantes. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 
@@ -210,7 +213,7 @@ VGA text mode: OK
 | 5 | ATA PIO, DiskFS v2 à double slot et persistance des fichiers | Implémenté et testé dans QEMU, y compris coupure simulée ; matériel réel restant à valider |
 | 6 | BIOS Legacy/CSM, PCI, SATA/AHCI et installateur d’image | Implémenté et testé dans QEMU ; validation sur tour physique restant à faire |
 | 7 | RAM au-delà de 4 Go jusqu’à 64 Go avec mapping haute | Implémenté et testé dans QEMU avec 4,5 Gio ; au-delà de 64 Go non supporté |
-| 8 | Backend NVMe 512/4 Kio avec files, DMA et FUA | Implémenté et testé dans QEMU ; USB/SD, autres formats et test physique restant à faire |
+| 8 | Backend NVMe 512/4 Kio avec files, DMA, FUA et plusieurs namespaces | Implémenté et testé dans QEMU avec deux namespaces ; USB/SD, autres formats et test physique restant à faire |
 
 ## Limites volontaires des étapes 2 à 8
 
@@ -220,7 +223,7 @@ VGA text mode: OK
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
 - Le RAMFS et DiskFS sont à plat : pas de sous-répertoires ni de permissions. DiskFS v2 est limité à 16 fichiers de 2048 octets ; ses double slots et métadonnées redondantes protègent contre une coupure avant commit, sans journal applicatif complet.
-- Les backends disque sont ATA PIO primaire master, un port AHCI et NVMe NSID 1 (512 octets natifs, 4 Kio émulé) ; autres formats, BAR haut, NCQ et USB/SD restent à faire. DiskFS reste réservé à un disque de données dédié.
+- Les backends disque sont ATA PIO primaire master, un port AHCI et NVMe jusqu’à 16 namespaces énumérés, un actif à la fois (512 octets natifs, 4 Kio émulé) ; autres formats, BAR haut, NCQ et USB/SD restent à faire. DiskFS reste réservé à un disque de données dédié.
 - Le bureau graphique est minimal : pas de composition, de redimensionnement ou de gestion avancée des fenêtres.
 - L’horloge graphique affiche l’uptime PIT, pas une heure temps réel ; la résolution minimale acceptée est 800×600.
 - Pas de curseur matériel.

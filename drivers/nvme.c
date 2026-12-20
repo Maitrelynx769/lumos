@@ -25,6 +25,7 @@
 #define NVME_WRITE_FUA (1U << 30)
 #define NVME_DATA_SIZE 4096
 #define NVME_LOW_MEMORY_LIMIT 0x100000000ULL
+#define NVME_MAX_NAMESPACES 16
 
 struct nvme_command {
     uint8_t opcode;
@@ -68,6 +69,12 @@ struct nvme_queue {
     uint32_t cq_doorbell;
 };
 
+struct nvme_namespace_info {
+    uint32_t nsid;
+    uint64_t capacity;
+    uint8_t sector_shift;
+};
+
 static uint8_t admin_sq_storage[NVME_DATA_SIZE] __attribute__((aligned(4096)));
 static uint8_t admin_cq_storage[NVME_DATA_SIZE] __attribute__((aligned(4096)));
 static uint8_t io_sq_storage[NVME_DATA_SIZE] __attribute__((aligned(4096)));
@@ -78,6 +85,9 @@ static struct nvme_queue io_queue;
 static volatile uint8_t *regs;
 static uint64_t sector_count;
 static uint8_t native_sector_shift;
+static struct nvme_namespace_info namespaces[NVME_MAX_NAMESPACES];
+static uint32_t namespace_count;
+static uint32_t current_namespace;
 static uint32_t doorbell_stride;
 static int ready;
 static int allow_reset;
@@ -190,6 +200,48 @@ static int wait_ready(int desired) {
     return -1;
 }
 
+static void select_namespace_info(const struct nvme_namespace_info *info) {
+    current_namespace = info->nsid;
+    native_sector_shift = info->sector_shift;
+    uint64_t sectors_per_block = 1ULL << (info->sector_shift - 9);
+    sector_count = info->capacity > 0xFFFFFFFFULL / sectors_per_block
+                       ? 0xFFFFFFFFULL
+                       : info->capacity * sectors_per_block;
+}
+
+static int enumerate_namespaces(void) {
+    namespace_count = 0;
+    current_namespace = 0;
+    sector_count = 0;
+    native_sector_shift = 0;
+    memset(namespaces, 0, sizeof(namespaces));
+    uint64_t data_address;
+    if (low_address(data_buffer, &data_address) != 0) {
+        return -1;
+    }
+    for (uint32_t nsid = 1; nsid <= NVME_MAX_NAMESPACES; ++nsid) {
+        memset(data_buffer, 0, sizeof(data_buffer));
+        if (queue_execute(&admin_queue, 0x06, nsid, 0, 0, 0, data_address, 0) != 0) {
+            continue;
+        }
+        uint64_t capacity = mmio_read64(data_buffer + 8);
+        uint8_t flbas = data_buffer[26] & 0x0F;
+        uint8_t sector_shift = data_buffer[128 + flbas * 4 + 2] & 0xFF;
+        if (capacity == 0 || (sector_shift != 9 && sector_shift != 12)) {
+            continue;
+        }
+        namespaces[namespace_count].nsid = nsid;
+        namespaces[namespace_count].capacity = capacity;
+        namespaces[namespace_count].sector_shift = sector_shift;
+        ++namespace_count;
+    }
+    if (namespace_count == 0) {
+        return -1;
+    }
+    select_namespace_info(&namespaces[0]);
+    return 0;
+}
+
 static int try_controller(uint32_t bus, uint32_t slot, uint32_t function) {
     uint32_t bar0;
     uint32_t bar1;
@@ -251,25 +303,6 @@ static int try_controller(uint32_t bus, uint32_t slot, uint32_t function) {
         regs = 0;
         return -1;
     }
-    memset(data_buffer, 0, sizeof(data_buffer));
-    uint64_t data_address;
-    if (low_address(data_buffer, &data_address) != 0 ||
-        queue_execute(&admin_queue, 0x06, 1, 0, 0, 0, data_address, 0) != 0) {
-        regs = 0;
-        return -1;
-    }
-    uint64_t capacity = mmio_read64(data_buffer + 8);
-    uint8_t flbas = data_buffer[26] & 0x0F;
-    uint8_t sector_shift = data_buffer[128 + flbas * 4 + 2] & 0xFF;
-    if ((sector_shift != 9 && sector_shift != 12) || capacity == 0) {
-        regs = 0;
-        return -1;
-    }
-    native_sector_shift = sector_shift;
-    uint64_t sectors_per_block = 1ULL << (sector_shift - 9);
-    sector_count = capacity > 0xFFFFFFFFULL / sectors_per_block
-                       ? 0xFFFFFFFFULL
-                       : capacity * sectors_per_block;
     uint64_t io_sq_address;
     uint64_t io_cq_address;
     if (low_address(io_sq_storage, &io_sq_address) != 0 ||
@@ -284,6 +317,10 @@ static int try_controller(uint32_t bus, uint32_t slot, uint32_t function) {
         regs = 0;
         return -1;
     }
+    if (enumerate_namespaces() != 0) {
+        regs = 0;
+        return -1;
+    }
     return 0;
 }
 
@@ -294,6 +331,9 @@ int nvme_init(void) {
     ready = 0;
     sector_count = 0;
     native_sector_shift = 0;
+    namespace_count = 0;
+    current_namespace = 0;
+    memset(namespaces, 0, sizeof(namespaces));
     regs = 0;
     for (uint32_t bus = 0; bus < 256; ++bus) {
         for (uint32_t slot = 0; slot < 32; ++slot) {
@@ -339,6 +379,52 @@ int nvme_reset_confirm(void) {
     return status;
 }
 
+int nvme_select_namespace(uint32_t nsid) {
+    if (!ready) {
+        return -1;
+    }
+    for (uint32_t index = 0; index < namespace_count; ++index) {
+        if (namespaces[index].nsid == nsid) {
+            select_namespace_info(&namespaces[index]);
+            return 0;
+        }
+    }
+    return -1;
+}
+
+uint32_t nvme_namespace_count(void) {
+    return ready ? namespace_count : 0;
+}
+
+uint32_t nvme_namespace_id(uint32_t index) {
+    if (!ready || index >= namespace_count) {
+        return 0;
+    }
+    return namespaces[index].nsid;
+}
+
+uint64_t nvme_namespace_sectors(uint32_t index) {
+    if (!ready || index >= namespace_count) {
+        return 0;
+    }
+    uint64_t sectors_per_block = 1ULL << (namespaces[index].sector_shift - 9);
+    uint64_t capacity = namespaces[index].capacity;
+    return capacity > 0xFFFFFFFFULL / sectors_per_block
+               ? 0xFFFFFFFFULL
+               : capacity * sectors_per_block;
+}
+
+uint32_t nvme_namespace_sector_size(uint32_t index) {
+    if (!ready || index >= namespace_count) {
+        return 0;
+    }
+    return 1U << namespaces[index].sector_shift;
+}
+
+uint32_t nvme_current_namespace(void) {
+    return ready ? current_namespace : 0;
+}
+
 int nvme_read_sector(uint32_t lba, void *buffer) {
     if (!ready || buffer == 0 || (uint64_t)lba >= sector_count) {
         return -1;
@@ -349,7 +435,7 @@ int nvme_read_sector(uint32_t lba, void *buffer) {
     }
     uint32_t native_lba = native_sector_shift == 9 ? lba : lba >> 3;
     size_t offset = native_sector_shift == 9 ? 0 : (lba & 7) * NVME_SECTOR_SIZE;
-    if (queue_execute(&io_queue, 0x02, 1, native_lba, 0, 0, data_address, 0) != 0) {
+    if (queue_execute(&io_queue, 0x02, current_namespace, native_lba, 0, 0, data_address, 0) != 0) {
         return -1;
     }
     memcpy(buffer, data_buffer + offset, NVME_SECTOR_SIZE);
@@ -367,12 +453,12 @@ int nvme_write_sector(uint32_t lba, const void *buffer) {
     uint32_t native_lba = native_sector_shift == 9 ? lba : lba >> 3;
     size_t offset = native_sector_shift == 9 ? 0 : (lba & 7) * NVME_SECTOR_SIZE;
     if (native_sector_shift != 9 &&
-        queue_execute(&io_queue, 0x02, 1, native_lba, 0, 0, data_address, 0) != 0) {
+        queue_execute(&io_queue, 0x02, current_namespace, native_lba, 0, 0, data_address, 0) != 0) {
         return -1;
     }
     memcpy(data_buffer + offset, buffer, NVME_SECTOR_SIZE);
     dma_barrier();
-    return queue_execute(&io_queue, 0x01, 1, native_lba, 0, NVME_WRITE_FUA, data_address, 0);
+    return queue_execute(&io_queue, 0x01, current_namespace, native_lba, 0, NVME_WRITE_FUA, data_address, 0);
 }
 
 uint32_t nvme_sector_count(void) {
