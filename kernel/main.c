@@ -8,6 +8,7 @@
 #include "../fs/ramfs.h"
 #include "../fs/diskfs.h"
 #include "../drivers/framebuffer.h"
+#include "../drivers/block.h"
 #include "../ui/server.h"
 #include "../drivers/gdt.h"
 #include "../drivers/idt.h"
@@ -105,6 +106,12 @@ void kmain(uint32_t magic, uint32_t information) {
     serial_puts("RAMFS: self-test OK\n");
 
     int diskfs_status = diskfs_init();
+    serial_puts("Block backend: ");
+    serial_puts(block_backend_name());
+    serial_putc('\n');
+    vga_puts("Block backend: ");
+    vga_puts(block_backend_name());
+    vga_putc('\n');
     serial_puts("DiskFS: ");
     if (diskfs_status == 1) {
         serial_puts("mounted, persistent files loaded\n");

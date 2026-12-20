@@ -1,6 +1,6 @@
 # Lumos
 
-Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 5 fournissent une ISO bootable avec GRUB Multiboot2, un noyau 64 bits, la gestion de la mémoire, quelques drivers, un multitâche préemptif simple et une persistance ATA expérimentale.
+Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 6 fournissent une ISO bootable BIOS avec GRUB Multiboot2, un noyau 64 bits, la gestion de la mémoire, plusieurs drivers, un multitâche préemptif simple et une persistance ATA/AHCI expérimentale.
 
 ## Choix techniques
 
@@ -8,7 +8,7 @@ Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour �
 - **GRUB Multiboot2** : le header demande explicitement un mode graphique ou le support EGA texte. Le test a montré que le handoff BIOS du protocole Limine natif initialise un framebuffer VBE ; Multiboot2 donne ici un contrôle plus direct des deux modes.
 - **Pagination 4 niveaux** : l’étape 1 installe une table identité sur les 4 premiers GiB avec des pages de 2 MiB. L’étape 2 ajoute un allocateur physique, des mappings 4 Kio et des auto-tests.
 
-Le noyau a été validé dans QEMU. Il n’a pas été testé sur du matériel réel et l’ISO n’est pas encore une installation bare-metal prête pour une tour sans système d’exploitation.
+Le noyau a été validé dans QEMU, y compris avec un contrôleur SATA/AHCI. Il n’a pas été testé sur du matériel réel et l’ISO n’est pas encore une installation bare-metal prête pour une tour sans système d’exploitation. Le chemin BIOS Legacy/CSM + AHCI est documenté pour un test live ; l’installateur disque reste à faire.
 
 ## Fonctionnalités
 
@@ -59,11 +59,20 @@ Le noyau a été validé dans QEMU. Il n’a pas été testé sur du matériel r
 - Commandes shell `write`, `rm` et `format confirm` ; sans disque formaté, les fichiers restent en RAM.
 - Test QEMU complet : formatage sur une image RAW jetable, écriture, redémarrage et relecture du fichier.
 
+### Étape 6 — BIOS Legacy et SATA/AHCI
+
+- Détection PCI des contrôleurs de classe SATA/AHCI et activation du bus mastering.
+- Driver AHCI avec buffers DMA alignés, IDENTIFY, READ/WRITE DMA EXT, timeouts et FLUSH CACHE.
+- Couche de blocs commune qui utilise AHCI puis retombe sur ATA PIO si nécessaire.
+- Backend disque visible sur la sortie série et VGA.
+- Test QEMU AHCI complet avec persistance après redémarrage sur une image RAW jetable.
+- Checklist pour un test live BIOS sur tour ; l’installateur disque et la validation matérielle restent à faire.
+
 ## Arborescence
 
 ```text
 kernel/       entrée Multiboot2, allocateurs, scheduler, console, shell et noyau
-drivers/      GDT, IDT, PIC, PIT, ATA PIO, clavier/souris PS/2, VGA, framebuffer et port E/S
+drivers/      GDT, IDT, PIC, PIT, ATA PIO, PCI/AHCI, couche de blocs, clavier/souris PS/2, VGA et framebuffer
 docs/         architecture et concepts pédagogiques
 fs/           RAMFS volatile et DiskFS persistant sur disque ATA
 ui/           serveur graphique, fenêtres et terminal
@@ -112,10 +121,11 @@ Les artefacts sont écrits dans `build/`, qui est ignoré par Git. Les deux conf
 make test
 make test-keyboard
 make test-persistence
+make test-ahci
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel.
 
 Sorties principales attendues dans la série :
 
@@ -124,6 +134,7 @@ Physical memory: self-test OK
 Paging: self-test OK
 Heap: self-test OK, slab pages=3
 RAMFS: self-test OK
+Block backend: none
 DiskFS: no formatted data disk; RAMFS only
 IDT: breakpoint int3 handled
 Interrupts: enabled, PIC masked, int3 returned
@@ -150,8 +161,9 @@ VGA text mode: OK
 | 3 | Shell interactif, commandes et système de fichiers en RAM | Implémenté et testé dans QEMU |
 | 4 | Bureau graphique minimal, fenêtres, souris, terminal et horloge | Implémenté et testé dans QEMU |
 | 5 | ATA PIO, DiskFS et persistance des fichiers sur image disque | Implémenté et testé dans QEMU ; matériel réel restant à valider |
+| 6 | BIOS Legacy/CSM, PCI et SATA/AHCI avec persistance testée | Implémenté et testé dans QEMU ; test live et installateur restant à faire |
 
-## Limites volontaires des étapes 2 à 5
+## Limites volontaires des étapes 2 à 6
 
 - ISO BIOS x86_64 ; l’UEFI, le SMP et l’installation de Lumos sur le disque de boot ne sont pas encore pris en charge.
 - L’allocateur physique et la map identité initiale ne couvrent que les adresses inférieures à 4 GiB.
@@ -159,7 +171,7 @@ VGA text mode: OK
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
 - Le RAMFS et DiskFS sont à plat : pas de sous-répertoires ni de permissions. DiskFS est limité à 16 fichiers de 2048 octets, sans journal ni protection contre une coupure pendant une écriture.
-- DiskFS ne gère qu’ATA PIO primaire master en LBA28 ; AHCI, NVMe, USB et l’installation sur le disque de boot restent à faire.
+- Les backends disque sont ATA PIO primaire master et un port AHCI ; ABAR haut, NCQ, NVMe, USB et l’installation sur le disque de boot restent à faire.
 - Le bureau graphique est minimal : pas de composition, de redimensionnement ou de gestion avancée des fenêtres.
 - L’horloge graphique affiche l’uptime PIT, pas une heure temps réel ; la résolution minimale acceptée est 800×600.
 - Pas de curseur matériel.
@@ -172,5 +184,6 @@ VGA text mode: OK
 - [Concepts de l’étape 3](docs/step-03-shell.md)
 - [Concepts de l’étape 4](docs/step-04-graphical.md)
 - [Concepts de l’étape 5 et persistance ATA](docs/step-05-persistence.md)
+- [Chemin BIOS Legacy et SATA/AHCI](docs/step-06-bios-ahci.md)
 - [Spécification Multiboot2](https://www.gnu.org/software/grub/manual/multiboot2/multiboot.html)
 - [Manual GRUB](https://www.gnu.org/software/grub/manual/grub/grub.html)

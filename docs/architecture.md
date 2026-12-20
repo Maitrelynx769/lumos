@@ -24,7 +24,7 @@ kernel/main.c (64 bits)
   - mappings 4 Kio et auto-test
   - heap à slabs et auto-test
   - RAMFS et auto-test
-  - ATA PIO et montage optionnel de DiskFS
+  - ATA PIO, PCI/AHCI et couche de blocs pour DiskFS
   - scheduler, PIT 100 Hz et clavier PS/2
   - shell interactif et console VGA/série
   - bureau graphique, fenêtres, souris et horloge
@@ -57,6 +57,8 @@ Le noyau est lié à `1 MiB`. La pagination identité permet au code, aux donné
 | `drivers/pic.*` | Masques, remappage et EOI du PIC 8259 |
 | `drivers/timer.c` | PIT canal 0 et compteur de ticks |
 | `drivers/ata.c` | IDENTIFY, lecture/écriture PIO LBA28 et cache flush |
+| `drivers/ahci.c` | PCI, registres AHCI, DMA SATA et FLUSH CACHE |
+| `drivers/block.c` | Sélection du backend AHCI ou ATA PIO pour DiskFS |
 | `drivers/keyboard.c` | Scancode set 1 et tampon de caractères |
 | `drivers/mouse.c` | Paquets PS/2, boutons et position du curseur |
 | `drivers/vga.c` | Tampon texte VGA 80×25 |
@@ -118,7 +120,7 @@ keyboard IRQ1 -> tampon -> shell -> console -> VGA + COM1
                               +--> write / rm -> fs/ramfs.c + fs/diskfs.c
 ```
 
-Le RAMFS garde les entrées et les contenus dans la RAM. Les contenus sont alloués avec le heap ; `ls` énumère les entrées et `cat` retourne leur pointeur et leur taille. Au boot, `diskfs_init` lit le disque ATA seulement si un disque est présent : un DiskFS valide est chargé dans le RAMFS, sinon les fichiers initiaux restent en RAM. Les commandes `write` et `rm` synchronisent DiskFS lorsque celui-ci est actif ; `format confirm` est la seule commande qui initialise le disque. Sur le variant graphique, `ui/server.c` dessine aussi le buffer du terminal dans une fenêtre ; la sortie série reste disponible pour les tests headless. Le format et les limites de sécurité sont détaillés dans [l’étape 5](step-05-persistence.md).
+Le RAMFS garde les entrées et les contenus dans la RAM. Les contenus sont alloués avec le heap ; `ls` énumère les entrées et `cat` retourne leur pointeur et leur taille. Au boot, `diskfs_init` utilise la couche de blocs pour lire AHCI ou ATA PIO seulement si un disque est présent : un DiskFS valide est chargé dans le RAMFS, sinon les fichiers initiaux restent en RAM. Les commandes `write` et `rm` synchronisent DiskFS lorsque celui-ci est actif ; `format confirm` est la seule commande qui initialise le disque. Sur le variant graphique, `ui/server.c` dessine aussi le buffer du terminal dans une fenêtre ; la sortie série reste disponible pour les tests headless. Le format et les limites de sécurité sont détaillés dans [l’étape 5](step-05-persistence.md).
 
 ## Bureau graphique
 
@@ -134,4 +136,4 @@ Cette distinction est importante : dans GRUB, la présence d’un tag framebuffe
 
 ## Frontières futures
 
-Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs, le RAMFS, DiskFS, le shell et le bureau sont isolés dans leurs propres modules pour permettre ensuite un allocateur virtuel par processus, AHCI/NVMe, l’UEFI et une composition graphique plus avancée.
+Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs, le RAMFS, DiskFS, le shell et le bureau sont isolés dans leurs propres modules pour permettre ensuite un allocateur virtuel par processus, les ports AHCI supplémentaires, les ABAR hauts, NVMe, l’UEFI et une composition graphique plus avancée.

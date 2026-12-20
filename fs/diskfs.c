@@ -1,6 +1,6 @@
 #include "diskfs.h"
 #include "ramfs.h"
-#include "../drivers/ata.h"
+#include "../drivers/block.h"
 #include "../kernel/heap.h"
 #include "../kernel/libc.h"
 
@@ -34,15 +34,15 @@ struct diskfs_directory {
     struct diskfs_entry entries[DISKFS_MAX_FILES];
 } __attribute__((packed));
 
-_Static_assert(sizeof(struct diskfs_superblock) == ATA_SECTOR_SIZE,
+_Static_assert(sizeof(struct diskfs_superblock) == BLOCK_SECTOR_SIZE,
                "diskfs superblock must fit in one sector");
-_Static_assert(sizeof(struct diskfs_directory) == ATA_SECTOR_SIZE,
+_Static_assert(sizeof(struct diskfs_directory) == BLOCK_SECTOR_SIZE,
                "diskfs directory must fit in one sector");
 
 static struct diskfs_superblock superblock;
 static struct diskfs_directory directory;
-static uint8_t sector_buffer[ATA_SECTOR_SIZE];
-static int ata_ready;
+static uint8_t sector_buffer[BLOCK_SECTOR_SIZE];
+static int block_ready;
 static int active;
 
 static const uint8_t diskfs_magic[8] = {'L', 'U', 'M', 'O', 'S', 'F', 'S', '1'};
@@ -128,10 +128,10 @@ static struct diskfs_entry *find_entry(const char *name) {
 }
 
 static int sync_metadata(void) {
-    if (ata_write_sector(1, &directory) != 0) {
+    if (block_write_sector(1, &directory) != 0) {
         return -1;
     }
-    return ata_write_sector(0, &superblock);
+    return block_write_sector(0, &superblock);
 }
 
 static int load_files(void) {
@@ -153,15 +153,15 @@ static int load_files(void) {
         }
         size_t offset = 0;
         while (offset < entry->size) {
-            uint32_t lba = entry->first_sector + (uint32_t)(offset / ATA_SECTOR_SIZE);
-            if (ata_read_sector(lba, sector_buffer) != 0) {
+            uint32_t lba = entry->first_sector + (uint32_t)(offset / BLOCK_SECTOR_SIZE);
+            if (block_read_sector(lba, sector_buffer) != 0) {
                 if (data != 0) {
                     kfree(data);
                 }
                 return -1;
             }
             size_t remaining = entry->size - offset;
-            size_t chunk = remaining < ATA_SECTOR_SIZE ? remaining : ATA_SECTOR_SIZE;
+            size_t chunk = remaining < BLOCK_SECTOR_SIZE ? remaining : BLOCK_SECTOR_SIZE;
             memcpy(data + offset, sector_buffer, chunk);
             offset += chunk;
         }
@@ -178,21 +178,21 @@ static int load_files(void) {
 
 int diskfs_init(void) {
     active = 0;
-    ata_ready = 0;
-    if (ata_init() != 0) {
+    block_ready = 0;
+    if (block_init() != 0) {
         return 0;
     }
-    ata_ready = 1;
-    if (ata_sector_count() < DISKFS_MIN_SECTORS) {
+    block_ready = 1;
+    if (block_sector_count() < DISKFS_MIN_SECTORS) {
         return -1;
     }
-    if (ata_read_sector(0, &superblock) != 0) {
+    if (block_read_sector(0, &superblock) != 0) {
         return -1;
     }
     if (!valid_superblock(&superblock)) {
         return 0;
     }
-    if (ata_read_sector(1, &directory) != 0 || validate_directory() != 0) {
+    if (block_read_sector(1, &directory) != 0 || validate_directory() != 0) {
         return -1;
     }
     active = 1;
@@ -204,7 +204,7 @@ int diskfs_init(void) {
 }
 
 int diskfs_format(void) {
-    if (!ata_ready || ata_sector_count() < DISKFS_MIN_SECTORS) {
+    if (!block_ready || block_sector_count() < DISKFS_MIN_SECTORS) {
         return -1;
     }
     memset(&superblock, 0, sizeof(superblock));
@@ -215,7 +215,7 @@ int diskfs_format(void) {
     superblock.data_start = DISKFS_DATA_START;
     superblock.sectors_per_file = DISKFS_FILE_SECTORS;
     memset(&directory, 0, sizeof(directory));
-    if (ata_write_sector(0, &superblock) != 0 || ata_write_sector(1, &directory) != 0) {
+    if (block_write_sector(0, &superblock) != 0 || block_write_sector(1, &directory) != 0) {
         active = 0;
         return -1;
     }
@@ -257,13 +257,13 @@ int diskfs_save_file(const char *path, const void *data, size_t size) {
     updated.size = (uint32_t)size;
     for (size_t sector = 0; sector < DISKFS_FILE_SECTORS; ++sector) {
         memset(sector_buffer, 0, sizeof(sector_buffer));
-        size_t offset = sector * ATA_SECTOR_SIZE;
+        size_t offset = sector * BLOCK_SECTOR_SIZE;
         if (offset < size) {
             size_t remaining = size - offset;
-            size_t chunk = remaining < ATA_SECTOR_SIZE ? remaining : ATA_SECTOR_SIZE;
+            size_t chunk = remaining < BLOCK_SECTOR_SIZE ? remaining : BLOCK_SECTOR_SIZE;
             memcpy(sector_buffer, (const uint8_t *)data + offset, chunk);
         }
-        if (ata_write_sector(updated.first_sector + (uint32_t)sector, sector_buffer) != 0) {
+        if (block_write_sector(updated.first_sector + (uint32_t)sector, sector_buffer) != 0) {
             return -1;
         }
     }

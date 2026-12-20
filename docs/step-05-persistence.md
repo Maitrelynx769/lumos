@@ -4,7 +4,7 @@
 
 Le RAMFS de l’étape 3 perd ses fichiers à l’arrêt de la machine. Cette étape ajoute un petit système de fichiers persistants sur un disque ATA virtuel ou physique. Le noyau sait maintenant **lire un disque au boot**, mais il ne formate et n’écrit dessus que après une commande explicite.
 
-Cette étape reste expérimentale. Elle ne transforme pas Lumos en distribution installable et ne prend pas en charge l’UEFI, AHCI, NVMe ou USB.
+Cette étape reste expérimentale. Elle ne transforme pas Lumos en distribution installable et ne prend pas en charge l’UEFI, NVMe ou USB. Le chemin SATA/AHCI est ajouté dans [l’étape 6](step-06-bios-ahci.md).
 
 ## ATA PIO, secteurs et LBA
 
@@ -118,7 +118,7 @@ Cette commande utilise uniquement le fichier `build/lumos-data.img`. Ne remplace
 
 ## Limites et prochaines étapes
 
-- ATA PIO primaire master en LBA28 seulement ; pas AHCI, NVMe, USB ou SATA natif.
+- À cette étape, ATA PIO primaire master en LBA28 seulement ; AHCI est ajouté dans l’étape 6, tandis que NVMe et USB restent absents.
 - 16 fichiers, noms de 11 caractères maximum, fichiers de 2048 octets maximum.
 - Pas de répertoires, permissions, journal, checksums ou transactions crash-safe.
 - Pas d’installation de Lumos sur le disque de boot ; DiskFS est une zone de données dédiée.
