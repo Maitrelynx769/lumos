@@ -10,7 +10,7 @@ Le RAMFS ne gère pas les sous-répertoires ni les permissions. Voir [les concep
 
 ## DiskFS
 
-`diskfs.c` ajoute une persistance expérimentale via la couche de blocs, qui prend en charge ATA PIO primaire master et un port SATA/AHCI. Au boot, le noyau lit le superblock et le répertoire ; si DiskFS est valide, ses fichiers sont chargés dans le RAMFS. Sans disque formaté, le RAMFS initial reste disponible et aucune écriture disque n’a lieu.
+`diskfs.c` ajoute une persistance expérimentale via la couche de blocs, qui prend en charge ATA PIO primaire master, un port SATA/AHCI et NVMe NSID 1 en secteurs de 512 octets. Au boot, le noyau lit le superblock et le répertoire ; si DiskFS est valide, ses fichiers sont chargés dans le RAMFS. Sans disque formaté, le RAMFS initial reste disponible et aucune écriture disque n’a lieu.
 
 Le format utilise un superblock au LBA 0, 16 entrées de répertoire au LBA 1 et quatre secteurs de données par fichier. Les noms sont limités à 11 caractères et les fichiers à 2048 octets. Voir [les concepts et le schéma de l’étape 5](../docs/step-05-persistence.md).
 

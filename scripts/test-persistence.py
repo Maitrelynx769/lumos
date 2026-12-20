@@ -30,7 +30,7 @@ def send_text(connection, text):
         time.sleep(0.08)
 
 
-def start_qemu(qemu, image, disk, log, ahci=False):
+def start_qemu(qemu, image, disk, log, backend=""):
     monitor = log + ".monitor"
     for path in (log, monitor):
         try:
@@ -38,11 +38,17 @@ def start_qemu(qemu, image, disk, log, ahci=False):
         except FileNotFoundError:
             pass
     command = [qemu, "-cdrom", image]
-    if ahci:
+    if backend == "ahci":
         command += [
             "-device", "ich9-ahci,id=lumos_ahci",
             "-drive", "if=none,id=lumos_disk,file=" + disk + ",format=raw",
             "-device", "ide-hd,drive=lumos_disk,bus=lumos_ahci.0",
+        ]
+    elif backend == "nvme":
+        command += [
+            "-device", "nvme,serial=lumos",
+            "-drive", "if=none,id=lumos_disk,file=" + disk + ",format=raw",
+            "-device", "nvme-ns,drive=lumos_disk,nsid=1",
         ]
     else:
         command += ["-drive", "file=" + disk + ",format=raw,if=ide"]
@@ -92,10 +98,10 @@ def stop_qemu(process, connection):
 
 
 def main():
-    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] != "ahci"):
-        print("usage: test-persistence.py IMAGE WORK_PREFIX [ahci]", file=sys.stderr)
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] not in ("ahci", "nvme")):
+        print("usage: test-persistence.py IMAGE WORK_PREFIX [ahci|nvme]", file=sys.stderr)
         return 2
-    ahci = len(sys.argv) == 4
+    backend = sys.argv[3] if len(sys.argv) == 4 else ""
     image = os.path.abspath(sys.argv[1])
     prefix = os.path.abspath(sys.argv[2])
     disk = prefix + ".img"
@@ -105,7 +111,7 @@ def main():
         stream.truncate(1024 * 1024)
     qemu = os.environ.get("QEMU", "qemu-system-x86_64")
     try:
-        process, connection = start_qemu(qemu, image, disk, first_log, ahci)
+        process, connection = start_qemu(qemu, image, disk, first_log, backend)
         try:
             wait_for(first_log, "lumos> ")
             send_text(connection, "format confirm\n")
@@ -117,7 +123,7 @@ def main():
         finally:
             stop_qemu(process, connection)
 
-        process, connection = start_qemu(qemu, image, disk, second_log, ahci)
+        process, connection = start_qemu(qemu, image, disk, second_log, backend)
         try:
             wait_for(second_log, "DiskFS: mounted, persistent files loaded")
             wait_for(second_log, "lumos> ")
@@ -127,7 +133,7 @@ def main():
             wait_for(second_log, "hello.txt")
         finally:
             stop_qemu(process, connection)
-        print(("AHCI" if ahci else "ATA") + " disk persistence across reboot: OK")
+        print((backend.upper() if backend else "ATA") + " disk persistence across reboot: OK")
         return 0
     except Exception as error:
         print("Disk persistence test failed: " + str(error), file=sys.stderr)

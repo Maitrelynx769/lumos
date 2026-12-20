@@ -81,7 +81,7 @@ Ne lance pas `format confirm`. Pour un simple test live, évite aussi `write` et
 - Test matériel réel pas encore effectué par le développement dans le sandbox.
 - Un seul port AHCI et un seul disque sont pris en charge.
 - ABAR doit être dans les 4 premiers GiB.
-- Pas de NVMe, USB mass storage, clavier USB, UEFI, SMP ou APIC.
+- Pas de namespaces NVMe 4 Kio, USB mass storage, clavier USB, UEFI, SMP ou APIC.
 - DiskFS est expérimental et sans journal ; il ne faut pas l’utiliser sur le disque système.
 
 Voir aussi [le chemin technique BIOS/AHCI](step-06-bios-ahci.md).

@@ -1,6 +1,6 @@
 # Lumos
 
-Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 7 fournissent une ISO bootable BIOS avec GRUB Multiboot2, un noyau 64 bits, la gestion de la RAM jusqu’à 64 Go, plusieurs drivers, un multitâche préemptif simple et une persistance ATA/AHCI expérimentale.
+Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour être lisible, documenté et extensible. Les étapes 1 à 8 fournissent une ISO bootable BIOS avec GRUB Multiboot2, un noyau 64 bits, la gestion de la RAM jusqu’à 64 Go, plusieurs drivers, un multitâche préemptif simple et une persistance ATA/AHCI/NVMe expérimentale.
 
 ## Choix techniques
 
@@ -76,11 +76,19 @@ Le noyau a été validé dans QEMU, y compris avec un contrôleur SATA/AHCI. Il 
 - Auto-test d’une page réelle au-dessus de 4 Go et cible optionnelle `make test-high-memory` avec 4,5 Gio.
 - Limite documentée : pas de RAM au-delà de 64 Go ni de mapping général des MMIO hauts.
 
+### Étape 8 — NVMe 512 octets
+
+- Detection PCI NVMe, files admin et I/O, Identify Namespace et doorbells.
+- Lectures/écritures DMA avec FUA et persistance validée après redémarrage QEMU.
+- Backend `nvme` sélectionné dans la couche de blocs après AHCI et avant ATA PIO.
+- Test `make test-nvme` intégré à `make test` avec une image RAW jetable.
+- Limites : NSID 1, secteurs 512 octets, BAR bas et reset du contrôleur après GRUB à valider prudemment.
+
 ## Arborescence
 
 ```text
 kernel/       entrée Multiboot2, allocateurs, scheduler, console, shell et noyau
-drivers/      GDT, IDT, PIC, PIT, ATA PIO, PCI/AHCI, couche de blocs, clavier/souris PS/2, VGA et framebuffer
+drivers/      GDT, IDT, PIC, PIT, ATA PIO, PCI/AHCI/NVMe, couche de blocs, clavier/souris PS/2, VGA et framebuffer
 docs/         architecture et concepts pédagogiques
 fs/           RAMFS volatile et DiskFS persistant sur disque ATA
 ui/           serveur graphique, fenêtres et terminal
@@ -138,12 +146,13 @@ make test
 make test-keyboard
 make test-persistence
 make test-ahci
+make test-nvme
 make test-usb
 make test-high-memory
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un contrôleur NVMe QEMU et des secteurs de 512 octets. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 
@@ -182,8 +191,9 @@ VGA text mode: OK
 | 5 | ATA PIO, DiskFS et persistance des fichiers sur image disque | Implémenté et testé dans QEMU ; matériel réel restant à valider |
 | 6 | BIOS Legacy/CSM, PCI et SATA/AHCI avec persistance testée | Implémenté et testé dans QEMU ; test live et installateur restant à faire |
 | 7 | RAM au-delà de 4 Go jusqu’à 64 Go avec mapping haute | Implémenté et testé dans QEMU avec 4,5 Gio ; au-delà de 64 Go non supporté |
+| 8 | Backend NVMe 512 octets avec files, DMA et FUA | Implémenté et testé dans QEMU ; 4 Kio, USB/SD et test physique restant à faire |
 
-## Limites volontaires des étapes 2 à 7
+## Limites volontaires des étapes 2 à 8
 
 - ISO BIOS x86_64 ; l’UEFI, le SMP et l’installation de Lumos sur le disque de boot ne sont pas encore pris en charge.
 - L’allocateur physique et les mappings de la RAM sont limités à 64 GiB ; les adresses au-delà et les MMIO hauts ne sont pas couverts.
@@ -191,7 +201,7 @@ VGA text mode: OK
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
 - Le RAMFS et DiskFS sont à plat : pas de sous-répertoires ni de permissions. DiskFS est limité à 16 fichiers de 2048 octets, sans journal ni protection contre une coupure pendant une écriture.
-- Les backends disque sont ATA PIO primaire master et un port AHCI ; ABAR haut, NCQ, NVMe, USB et l’installation sur le disque de boot restent à faire.
+- Les backends disque sont ATA PIO primaire master, un port AHCI et NVMe NSID 1 en secteurs de 512 octets ; secteurs 4 Kio, BAR haut, NCQ, USB/SD et l’installation sur le disque de boot restent à faire.
 - Le bureau graphique est minimal : pas de composition, de redimensionnement ou de gestion avancée des fenêtres.
 - L’horloge graphique affiche l’uptime PIT, pas une heure temps réel ; la résolution minimale acceptée est 800×600.
 - Pas de curseur matériel.
@@ -207,5 +217,6 @@ VGA text mode: OK
 - [Chemin BIOS Legacy et SATA/AHCI](docs/step-06-bios-ahci.md)
 - [Procédure de test live USB/CD sur tour BIOS](docs/live-usb-bios.md)
 - [RAM au-delà de 4 Go](docs/step-07-high-memory.md)
+- [Backend NVMe 512 octets](docs/step-08-nvme.md)
 - [Spécification Multiboot2](https://www.gnu.org/software/grub/manual/multiboot2/multiboot.html)
 - [Manual GRUB](https://www.gnu.org/software/grub/manual/grub/grub.html)
