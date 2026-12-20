@@ -76,13 +76,14 @@ Le noyau a été validé dans QEMU, y compris avec un contrôleur SATA/AHCI. Il 
 - Auto-test d’une page réelle au-dessus de 4 Go et cible optionnelle `make test-high-memory` avec 4,5 Gio.
 - Limite documentée : pas de RAM au-delà de 64 Go ni de mapping général des MMIO hauts.
 
-### Étape 8 — NVMe 512 octets
+### Étape 8 — NVMe 512 et 4 Kio
 
 - Detection PCI NVMe, files admin et I/O, Identify Namespace et doorbells.
 - Lectures/écritures DMA avec FUA et persistance validée après redémarrage QEMU.
+- Émulation de huit secteurs de 512 octets par bloc natif de 4 Kio avec lecture-modification-écriture.
 - Backend `nvme` sélectionné dans la couche de blocs après AHCI et avant ATA PIO.
-- Test `make test-nvme` intégré à `make test` avec une image RAW jetable.
-- Limites : NSID 1, secteurs 512 octets, BAR bas et reset du contrôleur après GRUB à valider prudemment.
+- Tests `make test-nvme` et `make test-nvme-4k` intégrés à `make test` avec des images RAW jetables.
+- Limites : NSID 1, formats 512/4 Kio, BAR bas et reset du contrôleur après GRUB à valider prudemment.
 
 ## Arborescence
 
@@ -147,12 +148,13 @@ make test-keyboard
 make test-persistence
 make test-ahci
 make test-nvme
+make test-nvme-4k
 make test-usb
 make test-high-memory
 make clean
 ```
 
-`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un contrôleur NVMe QEMU et des secteurs de 512 octets. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
+`make test` démarre les deux ISO, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets. `make test-usb` vérifie que l’image USB hybride démarre comme disque BIOS dans QEMU. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 
@@ -191,7 +193,7 @@ VGA text mode: OK
 | 5 | ATA PIO, DiskFS et persistance des fichiers sur image disque | Implémenté et testé dans QEMU ; matériel réel restant à valider |
 | 6 | BIOS Legacy/CSM, PCI et SATA/AHCI avec persistance testée | Implémenté et testé dans QEMU ; test live et installateur restant à faire |
 | 7 | RAM au-delà de 4 Go jusqu’à 64 Go avec mapping haute | Implémenté et testé dans QEMU avec 4,5 Gio ; au-delà de 64 Go non supporté |
-| 8 | Backend NVMe 512 octets avec files, DMA et FUA | Implémenté et testé dans QEMU ; 4 Kio, USB/SD et test physique restant à faire |
+| 8 | Backend NVMe 512/4 Kio avec files, DMA et FUA | Implémenté et testé dans QEMU ; USB/SD, autres formats et test physique restant à faire |
 
 ## Limites volontaires des étapes 2 à 8
 
@@ -201,7 +203,7 @@ VGA text mode: OK
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1 et les touches de base, pas encore tous les modificateurs ou le pavé numérique.
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
 - Le RAMFS et DiskFS sont à plat : pas de sous-répertoires ni de permissions. DiskFS est limité à 16 fichiers de 2048 octets, sans journal ni protection contre une coupure pendant une écriture.
-- Les backends disque sont ATA PIO primaire master, un port AHCI et NVMe NSID 1 en secteurs de 512 octets ; secteurs 4 Kio, BAR haut, NCQ, USB/SD et l’installation sur le disque de boot restent à faire.
+- Les backends disque sont ATA PIO primaire master, un port AHCI et NVMe NSID 1 (512 octets natifs, 4 Kio émulé) ; autres formats, BAR haut, NCQ, USB/SD et l’installation sur le disque de boot restent à faire.
 - Le bureau graphique est minimal : pas de composition, de redimensionnement ou de gestion avancée des fenêtres.
 - L’horloge graphique affiche l’uptime PIT, pas une heure temps réel ; la résolution minimale acceptée est 800×600.
 - Pas de curseur matériel.
@@ -217,6 +219,6 @@ VGA text mode: OK
 - [Chemin BIOS Legacy et SATA/AHCI](docs/step-06-bios-ahci.md)
 - [Procédure de test live USB/CD sur tour BIOS](docs/live-usb-bios.md)
 - [RAM au-delà de 4 Go](docs/step-07-high-memory.md)
-- [Backend NVMe 512 octets](docs/step-08-nvme.md)
+- [Backend NVMe 512/4 Kio](docs/step-08-nvme.md)
 - [Spécification Multiboot2](https://www.gnu.org/software/grub/manual/multiboot2/multiboot.html)
 - [Manual GRUB](https://www.gnu.org/software/grub/manual/grub/grub.html)

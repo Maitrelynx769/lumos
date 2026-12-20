@@ -77,6 +77,7 @@ static struct nvme_queue admin_queue;
 static struct nvme_queue io_queue;
 static volatile uint8_t *regs;
 static uint64_t sector_count;
+static uint8_t native_sector_shift;
 static uint32_t doorbell_stride;
 static int ready;
 
@@ -255,11 +256,15 @@ static int try_controller(uint32_t bus, uint32_t slot, uint32_t function) {
     uint64_t capacity = mmio_read64(data_buffer + 8);
     uint8_t flbas = data_buffer[26] & 0x0F;
     uint8_t sector_shift = data_buffer[128 + flbas * 4 + 2] & 0xFF;
-    if (sector_shift != 9 || capacity < NVME_SECTOR_SIZE) {
+    if ((sector_shift != 9 && sector_shift != 12) || capacity == 0) {
         regs = 0;
         return -1;
     }
-    sector_count = capacity;
+    native_sector_shift = sector_shift;
+    uint64_t sectors_per_block = 1ULL << (sector_shift - 9);
+    sector_count = capacity > 0xFFFFFFFFULL / sectors_per_block
+                       ? 0xFFFFFFFFULL
+                       : capacity * sectors_per_block;
     uint64_t io_sq_address;
     uint64_t io_cq_address;
     if (low_address(io_sq_storage, &io_sq_address) != 0 ||
@@ -280,6 +285,7 @@ static int try_controller(uint32_t bus, uint32_t slot, uint32_t function) {
 int nvme_init(void) {
     ready = 0;
     sector_count = 0;
+    native_sector_shift = 0;
     regs = 0;
     for (uint32_t bus = 0; bus < 256; ++bus) {
         for (uint32_t slot = 0; slot < 32; ++slot) {
@@ -322,10 +328,12 @@ int nvme_read_sector(uint32_t lba, void *buffer) {
     if (low_address(data_buffer, &data_address) != 0) {
         return -1;
     }
-    if (queue_execute(&io_queue, 0x02, 1, lba, 0, 0, data_address, 0) != 0) {
+    uint32_t native_lba = native_sector_shift == 9 ? lba : lba >> 3;
+    size_t offset = native_sector_shift == 9 ? 0 : (lba & 7) * NVME_SECTOR_SIZE;
+    if (queue_execute(&io_queue, 0x02, 1, native_lba, 0, 0, data_address, 0) != 0) {
         return -1;
     }
-    memcpy(buffer, data_buffer, NVME_SECTOR_SIZE);
+    memcpy(buffer, data_buffer + offset, NVME_SECTOR_SIZE);
     return 0;
 }
 
@@ -337,9 +345,15 @@ int nvme_write_sector(uint32_t lba, const void *buffer) {
     if (low_address(data_buffer, &data_address) != 0) {
         return -1;
     }
-    memcpy(data_buffer, buffer, NVME_SECTOR_SIZE);
+    uint32_t native_lba = native_sector_shift == 9 ? lba : lba >> 3;
+    size_t offset = native_sector_shift == 9 ? 0 : (lba & 7) * NVME_SECTOR_SIZE;
+    if (native_sector_shift != 9 &&
+        queue_execute(&io_queue, 0x02, 1, native_lba, 0, 0, data_address, 0) != 0) {
+        return -1;
+    }
+    memcpy(data_buffer + offset, buffer, NVME_SECTOR_SIZE);
     dma_barrier();
-    return queue_execute(&io_queue, 0x01, 1, lba, 0, NVME_WRITE_FUA, data_address, 0);
+    return queue_execute(&io_queue, 0x01, 1, native_lba, 0, NVME_WRITE_FUA, data_address, 0);
 }
 
 uint32_t nvme_sector_count(void) {

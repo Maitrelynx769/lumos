@@ -44,11 +44,14 @@ def start_qemu(qemu, image, disk, log, backend=""):
             "-drive", "if=none,id=lumos_disk,file=" + disk + ",format=raw",
             "-device", "ide-hd,drive=lumos_disk,bus=lumos_ahci.0",
         ]
-    elif backend == "nvme":
+    elif backend in ("nvme", "nvme4k"):
+        namespace = "nvme-ns,drive=lumos_disk,nsid=1"
+        if backend == "nvme4k":
+            namespace += ",logical_block_size=4096,physical_block_size=4096"
         command += [
             "-device", "nvme,serial=lumos",
             "-drive", "if=none,id=lumos_disk,file=" + disk + ",format=raw",
-            "-device", "nvme-ns,drive=lumos_disk,nsid=1",
+            "-device", namespace,
         ]
     else:
         command += ["-drive", "file=" + disk + ",format=raw,if=ide"]
@@ -98,8 +101,8 @@ def stop_qemu(process, connection):
 
 
 def main():
-    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] not in ("ahci", "nvme")):
-        print("usage: test-persistence.py IMAGE WORK_PREFIX [ahci|nvme]", file=sys.stderr)
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] not in ("ahci", "nvme", "nvme4k")):
+        print("usage: test-persistence.py IMAGE WORK_PREFIX [ahci|nvme|nvme4k]", file=sys.stderr)
         return 2
     backend = sys.argv[3] if len(sys.argv) == 4 else ""
     image = os.path.abspath(sys.argv[1])

@@ -114,7 +114,7 @@ L’ISO GRUB produit par le Makefile est une image hybride BIOS. La commande `ma
 - Pas de test sur matériel réel ; la validation QEMU ne garantit pas la compatibilité de la tour.
 - Un seul port AHCI et un seul disque sont gérés ; pas de NCQ ni de multiplicateur de ports.
 - ABAR/BAR doit être dans les 4 premiers GiB ; les adresses MMIO hautes ne sont pas encore mappées.
-- Pas d’UEFI, de namespaces NVMe 4 Kio, de USB mass storage ou de clavier USB.
+- Pas d’UEFI, de formats NVMe autres que 512/4 Kio, de USB mass storage ou de clavier USB.
 - La RAM est limitée à 64 GiB par l’allocateur et les mappings ; SMP et APIC restent absents.
 - DiskFS reste expérimental, sans journal ni protection contre une coupure pendant une écriture.
 
