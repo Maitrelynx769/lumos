@@ -37,10 +37,10 @@ Le socle QEMU est stable pour les fonctionnalités documentées, y compris SATA/
 
 ### Étape 3 — shell et RAMFS
 
-- Système de fichiers simple en RAM avec création, lecture, listage, remplacement et suppression internes.
+- Système de fichiers volatile en RAM avec dossiers, chemins absolus/relatifs et normalisation `.`/`..`.
 - Fichiers initiaux `hello.txt`, `readme.txt` et `motd.txt`, avec auto-test du RAMFS.
 - Console VGA et série, édition de ligne et prompt `lumos> `.
-- Commandes `help`, `clear`, `echo`, `ps`, `meminfo`, `setup`, `cat` et `ls`.
+- Commandes `help`, `clear`, `echo`, `ps`, `meminfo`, `setup`, `cat`, `ls`, `mkdir`, `cd`, `pwd` et `rmdir`.
 - Informations sur les tâches du scheduler et la mémoire physique.
 - Clavier QWERTY/AZERTY avec Shift et touches F1–F4 pour le configurateur.
 
@@ -255,7 +255,7 @@ VGA text mode: OK
 | 9 | ISO et image USB UEFI x86_64 avec GRUB et GOP | Testé sous QEMU/OVMF ; Secure Boot, installation UEFI interne et test physique restant à faire |
 | 10 | Configurateur de premier boot QWERTY/AZERTY et affichage | Implémenté et testé dans QEMU ; persistance disque du clavier à valider sur matériel réel |
 | 11 | Framework bus/appareils/drivers, PCI et USB HID UHCI | Implémenté et testé dans QEMU sur ports racine et hubs synchrones ; hotplug, xHCI et matériel réel restant à faire |
-| 12 | Permissions owner/group/mode dans RAMFS et shell | Implémenté et testé avec root/alice/guest ; métadonnées DiskFS v3 et permissions de répertoire restant à faire |
+| 12 | Permissions owner/group/mode des fichiers et dossiers RAMFS | Implémenté et testé avec root/alice/guest ; arborescence volatile, métadonnées DiskFS v3 et liens restant à faire |
 
 ## Limites volontaires des étapes 2 à 8
 
@@ -265,7 +265,7 @@ VGA text mode: OK
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1, QWERTY/AZERTY, Shift et F1–F4, pas encore tous les modificateurs ou le pavé numérique. Le choix d’affichage de `setup` reste limité à la session et n’est pas sauvegardé.
 - Le driver USB est limité à UHCI, aux ports racine et aux hubs énumérés synchrone au boot (8 ports, profondeur 2) avec les interfaces HID boot clavier/souris ; xHCI/OHCI/EHCI, le hotplug et USB mass storage ne sont pas implémentés. Voir [le framework de drivers](docs/driver-framework.md).
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
-- Le RAMFS et DiskFS sont à plat : pas de sous-répertoires ni de liens. RAMFS applique owner/group/mode aux fichiers, mais la création racine reste ouverte et les métadonnées ne sont pas persistantes ; DiskFS v2 ne stocke pas ces permissions. DiskFS v2 est limité à 16 fichiers de 2048 octets ; ses double slots et métadonnées redondantes protègent contre une coupure avant commit, sans journal applicatif complet.
+- Le RAMFS est arborescent mais entièrement volatile : 16 fichiers et 16 dossiers, chemins de 127 caractères maximum, pas de liens ni de journal. Il applique owner/group/mode aux fichiers et dossiers ; la racine est `root:users 0775` et les nouveaux dossiers sont `0755`. DiskFS v2 reste à plat et ne stocke ni arborescence ni permissions : seuls les fichiers racine sont synchronisés, les fichiers imbriqués restent RAM-only. DiskFS v2 est limité à 16 fichiers de 2048 octets ; ses double slots et métadonnées redondantes protègent contre une coupure avant commit, sans journal applicatif complet.
 - Les backends disque sont ATA PIO primaire master, un port AHCI et NVMe jusqu’à 16 namespaces énumérés, un actif à la fois (512 octets natifs, 4 Kio émulé) ; autres formats, BAR haut, NCQ et USB/SD restent à faire. DiskFS reste réservé à un disque de données dédié.
 - Le bureau graphique est minimal : pas de composition, de redimensionnement ou de gestion avancée des fenêtres.
 - L’horloge graphique affiche l’uptime PIT, pas une heure temps réel ; la résolution minimale acceptée est 800×600.

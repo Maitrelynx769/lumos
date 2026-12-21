@@ -267,7 +267,13 @@ def main():
             prepare_diskfs(connection, first_log, backend)
             send_text(connection, "format confirm\n")
             wait_for(first_log, "Data disk formatted")
-            send_text(connection, "write hello.txt persisted-data\n")
+            send_text(connection, "mkdir /nested\n")
+            wait_for(first_log, "created directory")
+            send_text(connection, "write /nested/volatile.txt nested-data\n")
+            wait_for(first_log, "written to RAM only; DiskFS v2 is flat")
+            send_text(connection, "cat /nested/volatile.txt\n")
+            wait_for(first_log, "\nnested-data\n")
+            send_text(connection, "write /hello.txt persisted-data\n")
             wait_for(first_log, "written to RAMFS and disk")
             send_text(connection, "cat hello.txt\n")
             wait_for(first_log, "\npersisted-data\n")
@@ -282,6 +288,8 @@ def main():
             wait_for(second_log, "\npersisted-data\n")
             send_text(connection, "ls\n")
             wait_for(second_log, "hello.txt")
+            send_text(connection, "cat /nested/volatile.txt\n")
+            wait_for(second_log, "cat: file not found")
         finally:
             stop_qemu(process, connection)
 

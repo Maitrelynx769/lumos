@@ -18,7 +18,7 @@ shell_run() : édition de la ligne
     |
     +----> help / clear / echo
     +----> ps / meminfo
-    +----> ls / cat
+    +----> ls / cat / mkdir / cd / pwd / rmdir
                     |
                     v
                fs/ramfs.c
@@ -28,13 +28,15 @@ La console écrit chaque caractère sur le VGA et sur la série. Cela permet de 
 
 ## 2. RAMFS
 
-`fs/ramfs.c` implémente un système de fichiers à plat dans la RAM :
+`fs/ramfs.c` implémente un système de fichiers arborescent et volatile dans la RAM :
 
-- 16 fichiers au maximum ;
-- nom de 31 caractères maximum ;
+- 16 fichiers et 16 dossiers au maximum, hors racine ;
+- nom de 31 caractères maximum et chemin canonique de 127 caractères maximum ;
 - contenu alloué avec `kmalloc` ;
 - création, remplacement, lecture, listage et suppression par l’API ;
-- chemins acceptés avec ou sans `/` initial, par exemple `hello.txt` et `/hello.txt`.
+- dossiers créés avec `mkdir`, suppression des dossiers vides avec `rmdir` ;
+- chemins absolus et relatifs, normalisation de `.`, `..`, des slashes répétés et du slash final ;
+- répertoire courant partagé par les commandes du shell.
 
 Le répertoire racine contient initialement :
 
@@ -57,9 +59,9 @@ ramfs_read_file("/note.txt", &info)
 console_write(info.data, info.size)
 ```
 
-Le remplacement alloue d’abord la nouvelle copie : si l’allocation échoue, l’ancien fichier reste intact. La suppression libère le contenu avec `kfree`. L’auto-test crée un fichier, le lit, le remplace, puis le supprime et vérifie qu’il n’est plus accessible.
+Le remplacement alloue d’abord la nouvelle copie : si l’allocation échoue, l’ancien fichier reste intact. La suppression libère le contenu avec `kfree`. L’auto-test crée un fichier et un dossier, vérifie les chemins relatifs et absolus, le listage, puis supprime les entrées et vérifie qu’elles ne sont plus accessibles.
 
-Ce RAMFS de l’étape 3 est volontairement simple : pas de sous-répertoires ni de journalisation. Les permissions owner/group/mode des fichiers ont été ajoutées ultérieurement dans RAMFS ; voir [le guide des systèmes de fichiers](../fs/README.md). La persistance ATA testée sous QEMU est ajoutée dans [l’étape 5](step-05-persistence.md).
+Les permissions owner/group/mode des fichiers et dossiers sont volatiles. La racine est `root:users 0775`, les nouveaux dossiers sont `0755` et les nouveaux fichiers `0644`. DiskFS v2 reste à plat : seuls les fichiers racine sont persistants, les fichiers dans les sous-dossiers restent RAM-only. Voir [le guide des systèmes de fichiers](../fs/README.md) pour les permissions et les limites exactes. La persistance ATA testée sous QEMU est ajoutée dans [l’étape 5](step-05-persistence.md).
 
 ## 3. Commandes du shell
 
@@ -71,7 +73,11 @@ Ce RAMFS de l’étape 3 est volontairement simple : pas de sous-répertoires ni
 | `ps` | affiche les contextes du noyau, leur état et leur nombre d’exécutions |
 | `meminfo` | affiche pages libres, octets libres, pages de slab et ticks |
 | `cat <file>` | affiche le contenu d’un fichier RAMFS |
-| `ls` | liste les fichiers racine avec leur taille |
+| `ls [-l] [chemin]` | liste un dossier, avec tailles ou métadonnées |
+| `mkdir <dossier>` | crée un dossier RAMFS |
+| `cd <dossier>` | change le répertoire courant RAMFS |
+| `pwd` | affiche le répertoire courant |
+| `rmdir <dossier>` | supprime un dossier RAMFS vide |
 
 Le shell dispose d’une ligne de 128 caractères, d’un prompt `lumos> ` et d’un effacement avec `Retour arrière`. Les commandes sont en minuscules. Les tâches affichées par `ps` sont les contextes du noyau actuels, pas encore des processus utilisateurs isolés.
 
@@ -80,6 +86,7 @@ Le shell dispose d’une ligne de 128 caractères, d’un prompt `lumos> ` et d�
 ```sh
 make test
 make test-keyboard
+make test-accounts
 ```
 
 Le test clavier pilote QEMU avec `sendkey` et vérifie :
@@ -94,6 +101,6 @@ help          -> clear
 clear         -> séquence ANSI d’effacement
 ```
 
-Les tests de boot vérifient aussi `RAMFS: self-test OK` et la présence du prompt `lumos> ` dans les variants BIOS et UEFI.
+Le test de comptes couvre en plus les dossiers, les chemins relatifs et absolus, `.` et `..`, `mkdir`, `cd`, `pwd`, `rmdir`, le listing par dossier et les permissions root/alice/guest. Les tests de boot vérifient aussi `RAMFS: self-test OK` et la présence du prompt `lumos> ` dans les variants BIOS et UEFI.
 
 **Affichage :** le shell interactif est validé sur le variant texte VGA. Depuis l’étape 4, le variant graphique affiche aussi ce terminal dans une fenêtre ; voir [les concepts graphiques](step-04-graphical.md).

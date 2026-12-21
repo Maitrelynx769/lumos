@@ -52,8 +52,12 @@ static void print_help(void) {
         "  meminfo        show memory information\n"
         "  setup          configure display, keyboard and disk installation help\n"
         "  cat <file>     print a RAMFS file\n"
-        "  ls [-l]        list RAMFS files, with metadata\n"
-        "  chmod <file> <mode>  change mode (octal, root or owner)\n"
+        "  ls [-l] [path] list a directory, with metadata\n"
+        "  mkdir <dir>    create a RAMFS directory\n"
+        "  cd <dir>       change the RAMFS working directory\n"
+        "  pwd            print the RAMFS working directory\n"
+        "  rmdir <dir>    remove an empty RAMFS directory\n"
+        "  chmod <path> <mode>  change mode (octal, root or owner)\n"
         "  write <file> <text>  write a file (2048 bytes max)\n"
         "  rm <file>      remove a file\n"
         "  nvme reset confirm  reset active NVMe controller and mount DiskFS\n"
@@ -159,15 +163,24 @@ static void print_mode(uint16_t mode) {
     console_puts(text);
 }
 
-static void list_files(int detailed) {
-    size_t count = ramfs_file_count();
+static void list_files(int detailed, const char *path) {
+    size_t count;
+    int status = ramfs_list_count(path, &count);
+    if (status == RAMFS_PERMISSION_DENIED) {
+        console_puts("ls: permission denied\n");
+        return;
+    }
+    if (status != 0) {
+        console_puts("ls: directory not found\n");
+        return;
+    }
     if (count == 0) {
         console_puts("(empty)\n");
         return;
     }
     for (size_t index = 0; index < count; ++index) {
         struct ramfs_file_info info;
-        if (ramfs_get_file(index, &info) != 0) {
+        if (ramfs_list_get(path, index, &info) != 0) {
             continue;
         }
         if (detailed) {
@@ -179,12 +192,80 @@ static void list_files(int detailed) {
             console_putc(' ');
         }
         console_puts(info.name);
-        if (!detailed) {
+        if (info.is_directory) {
+            console_putc('/');
+        } else if (!detailed) {
             console_putc(' ');
             console_print_decimal(info.size);
             console_puts(" bytes");
         }
         console_putc('\n');
+    }
+}
+
+static void list_command(char *args) {
+    int detailed = 0;
+    char *path = args;
+    if (strcmp(args, "-l") == 0) {
+        detailed = 1;
+        path = args + strlen(args);
+    } else if (args[0] == '-' && args[1] == 'l' &&
+               (args[2] == ' ' || args[2] == '\t')) {
+        detailed = 1;
+        path = skip_spaces(args + 2);
+    }
+    if (*path == '\0') {
+        path = ".";
+    }
+    list_files(detailed, path);
+}
+
+static void make_directory_command(const char *path) {
+    if (*path == '\0') {
+        console_puts("usage: mkdir <dir>\n");
+        return;
+    }
+    int status = ramfs_make_directory(path);
+    if (status == RAMFS_PERMISSION_DENIED) {
+        console_puts("mkdir: permission denied\n");
+    } else if (status != 0) {
+        console_puts("mkdir: invalid path or RAMFS error\n");
+    } else {
+        console_puts("created directory\n");
+    }
+}
+
+static void change_directory_command(const char *path) {
+    if (*path == '\0') {
+        console_puts("usage: cd <dir>\n");
+        return;
+    }
+    int status = ramfs_change_directory(path);
+    if (status == RAMFS_PERMISSION_DENIED) {
+        console_puts("cd: permission denied\n");
+    } else if (status != 0) {
+        console_puts("cd: directory not found\n");
+    }
+}
+
+static void print_working_directory(void) {
+    const char *path = ramfs_current_directory();
+    console_puts(path == 0 ? "/" : path);
+    console_putc('\n');
+}
+
+static void remove_directory_command(const char *path) {
+    if (*path == '\0') {
+        console_puts("usage: rmdir <dir>\n");
+        return;
+    }
+    int status = ramfs_remove_directory(path);
+    if (status == RAMFS_PERMISSION_DENIED) {
+        console_puts("rmdir: permission denied\n");
+    } else if (status != 0) {
+        console_puts("rmdir: directory not found or not empty\n");
+    } else {
+        console_puts("removed directory\n");
     }
 }
 
@@ -221,6 +302,8 @@ static void write_file_command(char *args) {
     *text++ = '\0';
     text = skip_spaces(text);
     size_t size = strlen(text);
+    char disk_name[RAMFS_NAME_MAX];
+    int root_file = ramfs_root_file_name(args, disk_name, sizeof(disk_name)) == 0;
     int read_only = diskfs_is_active() && diskfs_is_read_only();
     int status = ramfs_write_file(args, text, size);
     if (status == RAMFS_PERMISSION_DENIED) {
@@ -231,12 +314,16 @@ static void write_file_command(char *args) {
         console_puts("write: invalid name or RAMFS error\n");
         return;
     }
+    if (!root_file) {
+        console_puts("written to RAM only; DiskFS v2 is flat\n");
+        return;
+    }
     if (read_only) {
         console_puts("written to RAM only; legacy DiskFS is read-only\n");
         return;
     }
     if (diskfs_is_active()) {
-        if (diskfs_save_file(args, text, size) != 0) {
+        if (diskfs_save_file(disk_name, text, size) != 0) {
             console_puts("write: disk error; file is only in RAM\n");
             return;
         }
@@ -251,6 +338,8 @@ static void remove_file_command(const char *path) {
         console_puts("usage: rm <file>\n");
         return;
     }
+    char disk_name[RAMFS_NAME_MAX];
+    int root_file = ramfs_root_file_name(path, disk_name, sizeof(disk_name)) == 0;
     int read_only = diskfs_is_active() && diskfs_is_read_only();
     int status = ramfs_remove_file(path);
     if (status == RAMFS_PERMISSION_DENIED) {
@@ -261,11 +350,15 @@ static void remove_file_command(const char *path) {
         console_puts("rm: file not found\n");
         return;
     }
+    if (!root_file) {
+        console_puts("removed from RAM only; DiskFS v2 is flat\n");
+        return;
+    }
     if (read_only) {
         console_puts("removed from RAM only; legacy DiskFS is read-only\n");
         return;
     }
-    if (diskfs_is_active() && diskfs_delete_file(path) != 0) {
+    if (diskfs_is_active() && diskfs_delete_file(disk_name) != 0) {
         console_puts("rm: removed from RAM; disk error\n");
         return;
     }
@@ -424,13 +517,19 @@ static void shell_execute(char *line) {
             print_file(args);
         }
     } else if (strcmp(command, "ls") == 0) {
-        if (strcmp(args, "-l") == 0) {
-            list_files(1);
-        } else if (*args == '\0' || strcmp(args, "/") == 0) {
-            list_files(0);
+        list_command(args);
+    } else if (strcmp(command, "mkdir") == 0) {
+        make_directory_command(args);
+    } else if (strcmp(command, "cd") == 0) {
+        change_directory_command(args);
+    } else if (strcmp(command, "pwd") == 0) {
+        if (*args != '\0') {
+            console_puts("usage: pwd\n");
         } else {
-            console_puts("ls: only the root directory is supported\n");
+            print_working_directory();
         }
+    } else if (strcmp(command, "rmdir") == 0) {
+        remove_directory_command(args);
     } else if (strcmp(command, "write") == 0) {
         write_file_command(args);
     } else if (strcmp(command, "rm") == 0) {

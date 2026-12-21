@@ -59,7 +59,7 @@ static void save_configuration(void) {
     if (keyboard_get_layout() == KEYBOARD_LAYOUT_AZERTY) {
         value |= 1;
     }
-    if (ramfs_write_file("setup.conf", &value, 1) != 0) {
+    if (ramfs_write_file("/setup.conf", &value, 1) != 0) {
         console_puts("Setup: unable to save configuration in RAM\n");
         return;
     }
@@ -107,7 +107,7 @@ void setup_run(void) {
 void setup_load_config(void) {
     struct ramfs_file_info info;
     console_set_display_enabled(1);
-    if (ramfs_read_file("setup.conf", &info) == 0 && info.size == 1 && info.data != 0) {
+    if (ramfs_read_file("/setup.conf", &info) == 0 && info.size == 1 && info.data != 0) {
         uint8_t value = info.data[0];
         keyboard_set_layout((value & 1) != 0 ? KEYBOARD_LAYOUT_AZERTY : KEYBOARD_LAYOUT_QWERTY);
         return;

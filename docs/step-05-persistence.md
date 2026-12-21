@@ -109,7 +109,7 @@ rm hello.txt               supprime un fichier
 ls                         liste les fichiers du RAMFS
 ```
 
-`write` et `rm` mettent aussi le RAMFS à jour. Si DiskFS v2 est actif, ils écrivent également les données et les métadonnées sur le disque. Sans disque formaté, `write` affiche clairement que le fichier est seulement en RAM. Sur une ancienne image v1, le shell indique que le disque est en lecture seule.
+`write` et `rm` mettent aussi le RAMFS à jour. Si DiskFS v2 est actif, ils écrivent également les données et les métadonnées sur le disque **uniquement pour les fichiers racine**. DiskFS v2 étant à plat, un fichier dans un sous-dossier RAMFS reste RAM-only et le shell l’indique explicitement. Sans disque formaté, `write` affiche clairement que le fichier est seulement en RAM. Sur une ancienne image v1, le shell indique que le disque est en lecture seule.
 
 Si un contrôleur NVMe était déjà actif au boot, Lumos ne le réinitialise pas automatiquement. Tapez `nvme reset confirm` pour autoriser cette réinitialisation et remonter DiskFS avec le backend NVMe. Cette commande ne formate pas le disque ; `format confirm` reste une opération distincte et destructive.
 
@@ -127,9 +127,9 @@ Le script `scripts/test-persistence.py` :
 
 1. crée une image RAW jetable de 1 MiB dans `build/` ;
 2. démarre Lumos avec cette image en IDE primaire ;
-3. exécute `format confirm`, puis `write hello.txt persisted-data` ;
+3. exécute `format confirm`, crée `/nested`, écrit `/nested/volatile.txt` puis `write /hello.txt persisted-data` ;
 4. arrête QEMU et redémarre avec la **même image** ;
-5. vérifie que `cat hello.txt` retourne encore `persisted-data`.
+5. vérifie que `cat hello.txt` retourne encore `persisted-data` et que `/nested/volatile.txt` est absent, car les dossiers et fichiers imbriqués sont volatils.
 
 `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours. `make test-atomic` écrit une seconde version dans l’autre slot, vérifie sa persistance, restaure les anciennes métadonnées et corrompt le nouveau slot pour simuler une coupure avant commit. Le montage doit alors recharger l’ancienne donnée, jamais le contenu partiel.
 
@@ -150,6 +150,6 @@ Cette commande utilise uniquement le fichier `build/lumos-data.img`. Ne remplace
 
 - ATA PIO primaire master en LBA28 ; AHCI et NVMe sont ajoutés dans les étapes suivantes.
 - 16 fichiers, noms de 11 caractères maximum, fichiers de 2048 octets maximum.
-- Pas de répertoires, liens ou journal applicatif complet. Les permissions RAMFS sont limitées aux métadonnées volatiles ; DiskFS v2 ne stocke pas owner/group/mode.
+- DiskFS v2 ne gère pas de répertoires, liens ou journal applicatif complet. Le RAMFS est arborescent mais volatil ; ses permissions et son arborescence ne sont pas persistées par DiskFS v2, qui ne stocke pas owner/group/mode.
 - DiskFS v2 est une zone de données dédiée ; l’installation du système sur le disque de boot est traitée dans [l’installateur BIOS](install-bios.md).
 - Le matériel réel et l’UEFI restent à valider et à implémenter avant une installation sur tour.
