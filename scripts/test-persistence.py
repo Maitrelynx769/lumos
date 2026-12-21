@@ -14,10 +14,10 @@ def read_log(path):
         return ""
 
 
-def wait_for(path, expected, timeout=12):
+def wait_for(path, expected, timeout=12, start=0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if expected in read_log(path):
+        if expected in read_log(path)[start:]:
             return
         time.sleep(0.1)
     raise RuntimeError("expected output not found: " + expected + "\n" + read_log(path))
@@ -28,6 +28,34 @@ def send_text(connection, text):
     for character in text:
         connection.sendall(("sendkey " + key_names.get(character, character) + "\n").encode())
         time.sleep(0.08)
+
+
+def send_and_wait(connection, log, text, expected):
+    mark = len(read_log(log))
+    send_text(connection, text)
+    wait_for(log, expected, start=mark)
+
+
+def login_user(connection, log, username):
+    send_and_wait(connection, log, "login\n", "Username: ")
+    send_and_wait(connection, log, username + "\n", "Password: ")
+    send_and_wait(connection, log, username + "\n", "Login successful")
+
+
+def read_sector_set(path, lbas):
+    result = {}
+    with open(path, "rb") as stream:
+        for lba in lbas:
+            stream.seek(lba * 512)
+            result[lba] = stream.read(512)
+    return result
+
+
+def write_sector_set(path, sectors):
+    with open(path, "r+b") as stream:
+        for lba, data in sectors.items():
+            stream.seek(lba * 512)
+            stream.write(data)
 
 
 def is_nvme_backend(backend):
@@ -320,6 +348,142 @@ def run_fsck(qemu, image, disk, prefix, backend):
     print("DiskFS fsck repair: OK")
 
 
+def run_v3(qemu, image, disk, prefix, backend):
+    first_log = prefix + "-v3-first.log"
+    second_log = prefix + "-v3-second.log"
+    third_log = prefix + "-v3-third.log"
+    process, connection = start_qemu(qemu, image, disk, first_log, backend)
+    try:
+        prepare_diskfs(connection, first_log, backend)
+        send_and_wait(connection, first_log, "format v3 confirm\n",
+                      "Data disk formatted as DiskFS v3")
+        send_and_wait(connection, first_log, "mkdir /nested\n", "created directory")
+        send_and_wait(connection, first_log, "mkdir /nested/deep\n", "created directory")
+        send_and_wait(connection, first_log, "write /nested/deep/note.txt persisted-v3\n",
+                      "written to RAMFS and disk")
+        send_and_wait(connection, first_log, "chmod /nested/deep/note.txt 600\n",
+                      "Permissions changed")
+        send_and_wait(connection, first_log, "cd /nested/deep\n", "lumos> ")
+        send_and_wait(connection, first_log, "write relative.txt relative-data\n",
+                      "written to RAMFS and disk")
+        send_and_wait(connection, first_log, "cat ../deep/note.txt\n", "\npersisted-v3\n")
+        send_and_wait(connection, first_log, "fsck\n", "fsck: DiskFS OK")
+        login_user(connection, first_log, "alice")
+        send_and_wait(connection, first_log, "mkdir /alice-dir\n", "created directory")
+        send_and_wait(connection, first_log, "write /alice-dir/private.txt alice-data\n",
+                      "written to RAMFS and disk")
+        send_and_wait(connection, first_log, "chmod /alice-dir 700\n", "Permissions changed")
+        send_and_wait(connection, first_log, "chmod /alice-dir/private.txt 600\n",
+                      "Permissions changed")
+        send_and_wait(connection, first_log, "logout\n", "Logged out")
+    finally:
+        stop_qemu(process, connection)
+
+    process, connection = start_qemu(qemu, image, disk, second_log, backend)
+    try:
+        prepare_diskfs(connection, second_log, backend)
+        wait_diskfs_mounted(second_log, backend)
+        send_and_wait(connection, second_log, "cat /nested/deep/note.txt\n", "\npersisted-v3\n")
+        send_and_wait(connection, second_log, "ls -l /nested/deep\n", "0600")
+        send_and_wait(connection, second_log, "cat /nested/deep/relative.txt\n", "\nrelative-data\n")
+        send_and_wait(connection, second_log, "ls -l /\n", "0700 1000 1000 alice-dir/")
+        send_and_wait(connection, second_log, "ls -l /alice-dir\n", "0600 1000 1000 private.txt")
+        send_and_wait(connection, second_log, "cat /alice-dir/private.txt\n", "\nalice-data\n")
+        send_and_wait(connection, second_log, "fsck\n", "fsck: DiskFS OK")
+        send_and_wait(connection, second_log, "rmdir /nested\n",
+                      "rmdir: directory not found or not empty")
+        send_and_wait(connection, second_log, "rm /nested/deep/relative.txt\n", "removed")
+        send_and_wait(connection, second_log, "rm /nested/deep/note.txt\n", "removed")
+        send_and_wait(connection, second_log, "rmdir /nested/deep\n", "removed directory")
+        send_and_wait(connection, second_log, "rmdir /nested\n", "removed directory")
+        send_and_wait(connection, second_log, "logout\n", "Logged out")
+        send_and_wait(connection, second_log, "cat /alice-dir/private.txt\n", "permission denied")
+        send_and_wait(connection, second_log, "fsck\n", "fsck: DiskFS OK")
+    finally:
+        stop_qemu(process, connection)
+
+    process, connection = start_qemu(qemu, image, disk, third_log, backend)
+    try:
+        prepare_diskfs(connection, third_log, backend)
+        wait_diskfs_mounted(third_log, backend)
+        send_and_wait(connection, third_log, "cat /nested/deep/note.txt\n", "cat: file not found")
+        send_and_wait(connection, third_log, "fsck\n", "fsck: DiskFS OK")
+    finally:
+        stop_qemu(process, connection)
+    print("DiskFS v3 persistence: OK")
+
+
+def run_v3_journal(qemu, image, disk, prefix, backend):
+    metadata_lbas = tuple(range(0, 26))
+    journal_lbas = tuple(range(154, 182))
+    first_log = prefix + "-v3-journal-first.log"
+    second_log = prefix + "-v3-journal-second.log"
+    third_log = prefix + "-v3-journal-third.log"
+    fourth_log = prefix + "-v3-journal-fourth.log"
+    fifth_log = prefix + "-v3-journal-fifth.log"
+
+    process, connection = start_qemu(qemu, image, disk, first_log, backend)
+    try:
+        prepare_diskfs(connection, first_log, backend)
+        send_and_wait(connection, first_log, "format v3 confirm\n",
+                      "Data disk formatted as DiskFS v3")
+        send_and_wait(connection, first_log, "mkdir /nested\n", "created directory")
+        send_and_wait(connection, first_log, "write /nested/note.txt old-data\n",
+                      "written to RAMFS and disk")
+    finally:
+        stop_qemu(process, connection)
+    old_metadata = read_sector_set(disk, metadata_lbas)
+    old_journal = read_sector_set(disk, journal_lbas)
+
+    process, connection = start_qemu(qemu, image, disk, second_log, backend)
+    try:
+        prepare_diskfs(connection, second_log, backend)
+        wait_diskfs_mounted(second_log, backend)
+        send_and_wait(connection, second_log, "write /nested/note.txt new-data\n",
+                      "written to RAMFS and disk")
+    finally:
+        stop_qemu(process, connection)
+    new_journal = read_sector_set(disk, journal_lbas)
+    new_data = read_sector_set(disk, (90,))
+
+    write_sector_set(disk, old_metadata)
+    write_sector_set(disk, old_journal)
+    write_sector_set(disk, {90: b"X" * 512})
+    process, connection = start_qemu(qemu, image, disk, third_log, backend)
+    try:
+        prepare_diskfs(connection, third_log, backend)
+        wait_diskfs_mounted(third_log, backend)
+        send_and_wait(connection, third_log, "cat /nested/note.txt\n", "\nold-data\n")
+    finally:
+        stop_qemu(process, connection)
+
+    write_sector_set(disk, old_metadata)
+    write_sector_set(disk, new_journal)
+    write_sector_set(disk, new_data)
+    write_sector_set(disk, {0: b"X" * 512})
+    process, connection = start_qemu(qemu, image, disk, fourth_log, backend)
+    try:
+        prepare_diskfs(connection, fourth_log, backend)
+        wait_diskfs_mounted(fourth_log, backend)
+        send_and_wait(connection, fourth_log, "cat /nested/note.txt\n", "\nnew-data\n")
+        send_and_wait(connection, fourth_log, "fsck\n",
+                      "fsck: errors found; use 'fsck repair confirm'")
+        send_and_wait(connection, fourth_log, "fsck repair confirm\n",
+                      "fsck: metadata repaired; reboot to verify")
+    finally:
+        stop_qemu(process, connection)
+
+    process, connection = start_qemu(qemu, image, disk, fifth_log, backend)
+    try:
+        prepare_diskfs(connection, fifth_log, backend)
+        wait_diskfs_mounted(fifth_log, backend)
+        send_and_wait(connection, fifth_log, "fsck\n", "fsck: DiskFS OK")
+        send_and_wait(connection, fifth_log, "cat /nested/note.txt\n", "\nnew-data\n")
+    finally:
+        stop_qemu(process, connection)
+    print("DiskFS v3 journal and fsck: OK")
+
+
 def run_namespaces(qemu, image, disk, prefix, backend):
     first_log = prefix + "-namespaces-first.log"
     second_log = prefix + "-namespaces-second.log"
@@ -370,8 +534,8 @@ def run_namespaces(qemu, image, disk, prefix, backend):
 def main():
     if (len(sys.argv) not in (3, 4, 5) or
             (len(sys.argv) >= 4 and sys.argv[3] not in ("ata", "ahci", "nvme", "nvme4k", "nvme2", "nvme4k2")) or
-            (len(sys.argv) == 5 and sys.argv[4] not in ("recover", "atomic", "namespaces", "journal", "fsck"))):
-        print("usage: test-persistence.py IMAGE WORK_PREFIX [ata|ahci|nvme|nvme4k|nvme2|nvme4k2] [recover|atomic|namespaces|journal|fsck]", file=sys.stderr)
+            (len(sys.argv) == 5 and sys.argv[4] not in ("recover", "atomic", "namespaces", "journal", "fsck", "v3", "v3journal"))):
+        print("usage: test-persistence.py IMAGE WORK_PREFIX [ata|ahci|nvme|nvme4k|nvme2|nvme4k2] [recover|atomic|namespaces|journal|fsck|v3|v3journal]", file=sys.stderr)
         return 2
     backend = sys.argv[3] if len(sys.argv) >= 4 else ""
     mode = sys.argv[4] if len(sys.argv) == 5 else ""
@@ -397,6 +561,12 @@ def main():
             return 0
         if mode == "fsck":
             run_fsck(qemu, image, disk, prefix, backend)
+            return 0
+        if mode == "v3":
+            run_v3(qemu, image, disk, prefix, backend)
+            return 0
+        if mode == "v3journal":
+            run_v3_journal(qemu, image, disk, prefix, backend)
             return 0
         if mode == "namespaces":
             run_namespaces(qemu, image, disk, prefix, backend)

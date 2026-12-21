@@ -27,6 +27,7 @@ C_SOURCES := \
 	kernel/setup.c \
 	fs/ramfs.c \
 	fs/diskfs.c \
+	fs/diskfs_v3.c \
 	drivers/ata.c \
 	drivers/ahci.c \
 	drivers/nvme.c \
@@ -63,7 +64,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-usb-hid test-usb-hub test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-journal test-fsck test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-secure-boot test-install-uefi-media test-install test-usb test-high-memory clean
+.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-usb-hid test-usb-hub test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-journal test-fsck test-v3 test-v3-journal test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-secure-boot test-install-uefi-media test-install test-usb test-high-memory clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -183,7 +184,7 @@ run-uefi: $(BUILD_DIR)/lumos-uefi.iso
 	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }
 	$(QEMU) $(UEFI_QEMU_ARGS) -cdrom $(BUILD_DIR)/lumos-uefi.iso -m 128M -serial stdio -no-reboot
 
-test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-usb-hid test-usb-hub test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-journal test-fsck test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-secure-boot test-install-uefi-media test-install test-usb
+test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-usb-hid test-usb-hub test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-journal test-fsck test-v3 test-v3-journal test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-secure-boot test-install-uefi-media test-install test-usb
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'GUI: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
 
@@ -243,6 +244,16 @@ test-fsck: $(BUILD_DIR)/lumos-text.iso
 	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-fsck-ahci ahci fsck
 	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-fsck-nvme nvme fsck
 	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-fsck-nvme4k nvme4k fsck
+
+test-v3: $(BUILD_DIR)/lumos-text.iso
+	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-v3-ata ata v3
+	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-v3-ahci ahci v3
+	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-v3-nvme nvme v3
+	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-v3-nvme4k nvme4k v3
+
+test-v3-journal: $(BUILD_DIR)/lumos-text.iso
+	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-v3-journal-ata ata v3journal
+	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-v3-journal-nvme4k nvme4k v3journal
 
 test-nvme-namespaces: $(BUILD_DIR)/lumos-text.iso
 	QEMU='$(QEMU)' python3 scripts/test-persistence.py $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-nvme-namespaces nvme2 namespaces

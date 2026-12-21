@@ -65,7 +65,8 @@ static void print_help(void) {
         "  nvme use <nsid>     select namespace and mount DiskFS\n"
         "  fsck           check DiskFS metadata without writing\n"
         "  fsck repair confirm  repair DiskFS metadata as root\n"
-        "  format confirm erase and format the data disk\n");
+        "  format confirm erase and format the data disk as v2\n"
+        "  format v3 confirm  format the data disk as hierarchical v3\n");
 }
 
 static void print_tasks(void) {
@@ -227,11 +228,19 @@ static void make_directory_command(const char *path) {
         console_puts("usage: mkdir <dir>\n");
         return;
     }
+    int v3 = diskfs_version() == DISKFS_VERSION_V3;
+    char disk_path[RAMFS_PATH_MAX];
+    if (v3 && ramfs_canonical_path(path, disk_path, sizeof(disk_path)) != 0) {
+        console_puts("mkdir: invalid path\n");
+        return;
+    }
     int status = ramfs_make_directory(path);
     if (status == RAMFS_PERMISSION_DENIED) {
         console_puts("mkdir: permission denied\n");
     } else if (status != 0) {
         console_puts("mkdir: invalid path or RAMFS error\n");
+    } else if (v3 && diskfs_make_directory(disk_path) != 0) {
+        console_puts("mkdir: disk error; directory is only in RAM\n");
     } else {
         console_puts("created directory\n");
     }
@@ -261,11 +270,19 @@ static void remove_directory_command(const char *path) {
         console_puts("usage: rmdir <dir>\n");
         return;
     }
+    int v3 = diskfs_version() == DISKFS_VERSION_V3;
+    char disk_path[RAMFS_PATH_MAX];
+    if (v3 && ramfs_canonical_path(path, disk_path, sizeof(disk_path)) != 0) {
+        console_puts("rmdir: invalid path\n");
+        return;
+    }
     int status = ramfs_remove_directory(path);
     if (status == RAMFS_PERMISSION_DENIED) {
         console_puts("rmdir: permission denied\n");
     } else if (status != 0) {
         console_puts("rmdir: directory not found or not empty\n");
+    } else if (v3 && diskfs_remove_directory(disk_path) != 0) {
+        console_puts("rmdir: disk error; directory is only removed in RAM\n");
     } else {
         console_puts("removed directory\n");
     }
@@ -305,7 +322,13 @@ static void write_file_command(char *args) {
     text = skip_spaces(text);
     size_t size = strlen(text);
     char disk_name[RAMFS_NAME_MAX];
+    char disk_path[RAMFS_PATH_MAX];
+    int v3 = diskfs_version() == DISKFS_VERSION_V3;
     int root_file = ramfs_root_file_name(args, disk_name, sizeof(disk_name)) == 0;
+    if (v3 && ramfs_canonical_path(args, disk_path, sizeof(disk_path)) != 0) {
+        console_puts("write: invalid name or RAMFS error\n");
+        return;
+    }
     int read_only = diskfs_is_active() && diskfs_is_read_only();
     int status = ramfs_write_file(args, text, size);
     if (status == RAMFS_PERMISSION_DENIED) {
@@ -316,7 +339,7 @@ static void write_file_command(char *args) {
         console_puts("write: invalid name or RAMFS error\n");
         return;
     }
-    if (!root_file) {
+    if (!root_file && !v3) {
         console_puts("written to RAM only; DiskFS v2 is flat\n");
         return;
     }
@@ -325,7 +348,8 @@ static void write_file_command(char *args) {
         return;
     }
     if (diskfs_is_active()) {
-        if (diskfs_save_file(disk_name, text, size) != 0) {
+        const char *target = v3 ? disk_path : disk_name;
+        if (diskfs_save_file(target, text, size) != 0) {
             console_puts("write: disk error; file is only in RAM\n");
             return;
         }
@@ -341,7 +365,13 @@ static void remove_file_command(const char *path) {
         return;
     }
     char disk_name[RAMFS_NAME_MAX];
+    char disk_path[RAMFS_PATH_MAX];
+    int v3 = diskfs_version() == DISKFS_VERSION_V3;
     int root_file = ramfs_root_file_name(path, disk_name, sizeof(disk_name)) == 0;
+    if (v3 && ramfs_canonical_path(path, disk_path, sizeof(disk_path)) != 0) {
+        console_puts("rm: file not found\n");
+        return;
+    }
     int read_only = diskfs_is_active() && diskfs_is_read_only();
     int status = ramfs_remove_file(path);
     if (status == RAMFS_PERMISSION_DENIED) {
@@ -352,7 +382,7 @@ static void remove_file_command(const char *path) {
         console_puts("rm: file not found\n");
         return;
     }
-    if (!root_file) {
+    if (!root_file && !v3) {
         console_puts("removed from RAM only; DiskFS v2 is flat\n");
         return;
     }
@@ -360,7 +390,8 @@ static void remove_file_command(const char *path) {
         console_puts("removed from RAM only; legacy DiskFS is read-only\n");
         return;
     }
-    if (diskfs_is_active() && diskfs_delete_file(disk_name) != 0) {
+    const char *target = v3 ? disk_path : disk_name;
+    if (diskfs_is_active() && diskfs_delete_file(target) != 0) {
         console_puts("rm: removed from RAM; disk error\n");
         return;
     }
@@ -457,8 +488,18 @@ static void change_mode_command(char *args) {
     *mode_text++ = '\0';
     mode_text = skip_spaces(mode_text);
     uint16_t mode;
+    int v3 = diskfs_version() == DISKFS_VERSION_V3;
+    char disk_path[RAMFS_PATH_MAX];
+    if (v3 && ramfs_canonical_path(args, disk_path, sizeof(disk_path)) != 0) {
+        console_puts("chmod: permission denied or invalid file/mode\n");
+        return;
+    }
     if (parse_octal_mode(mode_text, &mode) != 0 || ramfs_set_mode(args, mode) != 0) {
         console_puts("chmod: permission denied or invalid file/mode\n");
+        return;
+    }
+    if (v3 && diskfs_set_mode(disk_path, mode) != 0) {
+        console_puts("chmod: disk error; permissions changed only in RAM\n");
         return;
     }
     console_puts("Permissions changed\n");
@@ -573,14 +614,20 @@ static void shell_execute(char *line) {
             } else if (status == DISKFS_FSCK_REPAIRED) {
                 console_puts("fsck: metadata repaired; reboot to verify\n");
             } else if (repair) {
-                console_puts("fsck: repair requires a valid writable DiskFS v2\n");
+                console_puts("fsck: repair requires a valid writable DiskFS\n");
             } else {
                 console_puts("fsck: no readable DiskFS metadata\n");
             }
         }
     } else if (strcmp(command, "format") == 0) {
-        if (strcmp(args, "confirm") != 0) {
-            console_puts("format: danger, this erases the data disk; use 'format confirm'\n");
+        if (strcmp(args, "v3 confirm") == 0) {
+            if (diskfs_format_v3() != 0) {
+                console_puts("format: no writable data disk or ATA error\n");
+            } else {
+                console_puts("Data disk formatted as DiskFS v3; RAMFS cleared\n");
+            }
+        } else if (strcmp(args, "confirm") != 0) {
+            console_puts("format: danger, this erases the data disk; use 'format confirm' or 'format v3 confirm'\n");
         } else if (diskfs_format() != 0) {
             console_puts("format: no writable data disk or ATA error\n");
         } else {
@@ -597,7 +644,7 @@ void shell_run(void) {
     char line[SHELL_LINE_MAX];
     size_t length = 0;
     setup_load_config();
-    console_puts("Lumos shell: RAMFS + DiskFS v2\n");
+    console_puts("Lumos shell: RAMFS + DiskFS\n");
     console_puts("Type 'help' for commands.\n");
     console_puts(SHELL_PROMPT);
     for (;;) {

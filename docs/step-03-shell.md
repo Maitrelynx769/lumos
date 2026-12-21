@@ -61,7 +61,7 @@ console_write(info.data, info.size)
 
 Le remplacement alloue d’abord la nouvelle copie : si l’allocation échoue, l’ancien fichier reste intact. La suppression libère le contenu avec `kfree`. L’auto-test crée un fichier et un dossier, vérifie les chemins relatifs et absolus, le listage, puis supprime les entrées et vérifie qu’elles ne sont plus accessibles.
 
-Les permissions owner/group/mode des fichiers et dossiers sont volatiles. La racine est `root:users 0775`, les nouveaux dossiers sont `0755` et les nouveaux fichiers `0644`. DiskFS v2 reste à plat : seuls les fichiers racine sont persistants, les fichiers dans les sous-dossiers restent RAM-only. Voir [le guide des systèmes de fichiers](../fs/README.md) pour les permissions et les limites exactes. La persistance ATA testée sous QEMU est ajoutée dans [l’étape 5](step-05-persistence.md).
+La racine est `root:users 0775`, les nouveaux dossiers sont `0755` et les nouveaux fichiers `0644`. Sans DiskFS v3, les permissions et l’arborescence sont volatiles. DiskFS v2 reste à plat : seuls les fichiers racine sont persistants. Avec `format v3 confirm`, DiskFS v3 persiste l’arborescence, les fichiers imbriqués et leurs owner/group/mode. Voir [le guide des systèmes de fichiers](../fs/README.md) pour les permissions et les limites exactes. La persistance ATA testée sous QEMU est ajoutée dans [l’étape 5](step-05-persistence.md).
 
 ## 3. Commandes du shell
 

@@ -64,7 +64,7 @@ static void save_configuration(void) {
         return;
     }
     if (diskfs_is_active() && !diskfs_is_read_only()) {
-        if (diskfs_save_file("setup.conf", &value, 1) != 0) {
+        if (diskfs_save_file("/setup.conf", &value, 1) != 0) {
             console_puts("Setup: saved in RAM only; disk error\n");
             return;
         }

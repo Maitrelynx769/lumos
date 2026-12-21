@@ -55,12 +55,11 @@ Le socle QEMU est stable pour les fonctionnalités documentées, y compris SATA/
 ### Étape 5 — persistance ATA et DiskFS
 
 - Driver ATA PIO pour le disque IDE primaire master, avec IDENTIFY, LBA28, lecture/écriture de secteurs de 512 octets et cache flush.
-- DiskFS v2 avec superblock, 16 entrées de répertoire, deux slots de données et fichiers de 2048 octets maximum.
-- Chargement des fichiers persistants au boot lorsque le disque est déjà formaté ; aucune écriture automatique au boot, y compris pendant le replay du journal.
-- CRC32 croisés, sequence de version, copies de secours aux LBA 66/67 et deux slots de journal externe aux LBA 132–137.
-- Journal de métadonnées avec marqueur de commit et replay en RAM ; anciennes images v1 lisibles en lecture seule et images v2 sans journal conservées en mode legacy.
-- Commandes shell `write`, `rm`, `format confirm`, `fsck` et `fsck repair confirm` (root et confirmation obligatoires pour réparer).
-- Tests QEMU complets : persistance, récupération après corruption, coupure avant commit, replay du journal et réparation `fsck` sur image RAW jetable.
+- DiskFS v2 legacy avec superblock, 16 entrées à plat, deux slots de données et fichiers de 2048 octets maximum ; images v1 lisibles en lecture seule.
+- DiskFS v3 opt-in avec `format v3 confirm` : 32 entrées arborescentes de 192 octets, dossiers, fichiers imbriqués et owner/group/mode persistants, avec un minimum de 182 secteurs.
+- Chargement au boot sans écriture automatique, y compris pendant le replay ; CRC32, sequences, copies de secours et journals de métadonnées pour v2 et v3.
+- Commandes shell `write`, `rm`, `mkdir`, `rmdir`, `chmod`, `format confirm`, `format v3 confirm`, `fsck` et `fsck repair confirm` (root et confirmation pour réparer).
+- Tests QEMU complets : persistance v2/v3, arborescence et permissions, coupure avant commit, replay du journal et réparation `fsck` sur images RAW jetables.
 
 ### Étape 6 — BIOS Legacy et SATA/AHCI
 
@@ -206,6 +205,8 @@ make test-nvme-4k-namespaces
 make test-atomic
 make test-journal
 make test-fsck
+make test-v3
+make test-v3-journal
 make test-uefi
 make test-uefi-usb
 make test-secure-boot
@@ -216,7 +217,7 @@ make test-high-memory
 make clean
 ```
 
-`make test` démarre les ISO BIOS et UEFI, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-keyboard` couvre en plus le configurateur `setup`, la bascule QWERTY/AZERTY, le mode serial only et la sauvegarde `setup.conf`. `make test-usb-hid` répète le scénario avec un clavier et une souris USB HID sur les ports racine UHCI, y compris les rapports USB réels de QEMU. `make test-usb-hub` valide la même chaîne à travers le hub USB automatique créé par QEMU. `make test-exceptions` utilise un noyau de test séparé pour provoquer une page fault et vérifier le rapport `KERNEL EXCEPTION` avec le vecteur, le code d’erreur, `CR2` et `RIP`. `make test-process` vérifie deux espaces d’adressage distincts puis observe une tâche en ring 3 avec un `CR3` privé via le moniteur QEMU. `make test-process-recovery` provoque quatre fautes utilisateur, vérifie trois redémarrages puis l’arrêt par watchdog, lit le core dump avec `coredump` et contrôle qu’`echo` répond encore. `make test-accounts` vérifie le login interactif sans affichage du mot de passe, les groupes multiples, `whoami`, `logout`, les permissions owner/group/other et leur application à RAMFS avec `write`, `rm`, `cat`, `chmod` et `ls -l` pour root, alice et guest. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-nvme-namespaces` et `make test-nvme-4k-namespaces` vérifient ensuite deux namespaces avec des données indépendantes. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS en restaurant aussi les anciens journals. `make test-journal` vérifie le replay d’une transaction commise sur ATA, AHCI, NVMe et NVMe 4 Kio, même après perte des copies principales. `make test-fsck` vérifie le contrôle en lecture seule, les confirmations, le refus pour `guest`, la réparation root et le contrôle OK après redémarrage sur les quatre backends. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-uefi` et `make test-uefi-usb` vérifient l’ISO et la clé USB UEFI sous OVMF ; `make test-secure-boot` signe une copie avec une clé temporaire, active Secure Boot dans OVMF q35 et vérifie l’acceptation de l’image signée ainsi que le refus `Access Denied` de l’original non signé ; `make test-install-uefi-media` vérifie aussi l’image UEFI copiée sur une image RAW jetable. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
+`make test` démarre les ISO BIOS et UEFI, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-keyboard` couvre en plus le configurateur `setup`, la bascule QWERTY/AZERTY, le mode serial only et la sauvegarde `setup.conf`. `make test-usb-hid` répète le scénario avec un clavier et une souris USB HID sur les ports racine UHCI, y compris les rapports USB réels de QEMU. `make test-usb-hub` valide la même chaîne à travers le hub USB automatique créé par QEMU. `make test-exceptions` utilise un noyau de test séparé pour provoquer une page fault et vérifier le rapport `KERNEL EXCEPTION` avec le vecteur, le code d’erreur, `CR2` et `RIP`. `make test-process` vérifie deux espaces d’adressage distincts puis observe une tâche en ring 3 avec un `CR3` privé via le moniteur QEMU. `make test-process-recovery` provoque quatre fautes utilisateur, vérifie trois redémarrages puis l’arrêt par watchdog, lit le core dump avec `coredump` et contrôle qu’`echo` répond encore. `make test-accounts` vérifie le login interactif sans affichage du mot de passe, les groupes multiples, `whoami`, `logout`, les permissions owner/group/other et leur application à RAMFS avec `write`, `rm`, `cat`, `chmod` et `ls -l` pour root, alice et guest. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-nvme-namespaces` et `make test-nvme-4k-namespaces` vérifient ensuite deux namespaces avec des données indépendantes. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS en restaurant aussi les anciens journals. `make test-journal` vérifie le replay d’une transaction commise sur ATA, AHCI, NVMe et NVMe 4 Kio, même après perte des copies principales. `make test-fsck` vérifie le contrôle en lecture seule, les confirmations, le refus pour `guest`, la réparation root et le contrôle OK après redémarrage sur les quatre backends. `make test-v3` vérifie la persistance des dossiers, fichiers imbriqués, chemins relatifs et owner/group/mode sur ATA, AHCI, NVMe et NVMe 4 Kio ; `make test-v3-journal` vérifie coupure avant commit, replay et réparation v3 sur ATA et NVMe 4 Kio. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-uefi` et `make test-uefi-usb` vérifient l’ISO et la clé USB UEFI sous OVMF ; `make test-secure-boot` signe une copie avec une clé temporaire, active Secure Boot dans OVMF q35 et vérifie l’acceptation de l’image signée ainsi que le refus `Access Denied` de l’original non signé ; `make test-install-uefi-media` vérifie aussi l’image UEFI copiée sur une image RAW jetable. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 
@@ -233,7 +234,7 @@ Interrupts: enabled, PIC masked, int3 returned
 Scheduler: preemptive switch OK, switches=3
 GUI: OK
 Keyboard: ready
-Lumos shell: RAMFS + DiskFS v2
+Lumos shell: RAMFS + DiskFS
 lumos>
 ```
 
@@ -252,14 +253,14 @@ VGA text mode: OK
 | 2 | Mémoire physique/virtuelle, heap, PIT/PIC, PS/2 et multitâche préemptif | Implémenté et testé dans QEMU ; APIC restant à faire |
 | 3 | Shell interactif, commandes et système de fichiers en RAM | Implémenté et testé dans QEMU |
 | 4 | Bureau graphique minimal, fenêtres, souris, terminal et horloge | Implémenté et testé dans QEMU |
-| 5 | ATA PIO, DiskFS v2 à double slot, journal de métadonnées et fsck | Implémenté et testé dans QEMU, y compris coupure, replay et réparation ; matériel réel restant à valider |
+| 5 | ATA PIO, DiskFS v2 legacy et DiskFS v3 arborescent avec journal/fsck | Implémenté et testé dans QEMU, y compris persistance, permissions, coupure, replay et réparation ; matériel réel restant à valider |
 | 6 | BIOS Legacy/CSM, PCI, SATA/AHCI et installateur d’image | Implémenté et testé dans QEMU ; validation sur tour physique restant à faire |
 | 7 | RAM au-delà de 4 Go jusqu’à 64 Go avec mapping haute | Implémenté et testé dans QEMU avec 4,5 Gio ; au-delà de 64 Go non supporté |
 | 8 | Backend NVMe 512/4 Kio avec files, DMA, FUA et plusieurs namespaces | Implémenté et testé dans QEMU avec deux namespaces ; USB/SD, autres formats et test physique restant à faire |
 | 9 | ISO et image USB UEFI x86_64 avec GRUB et GOP | Testé sous QEMU/OVMF, y compris Secure Boot de test avec clé éphémère ; signature de production, installation UEFI interne et test physique restant à faire |
 | 10 | Configurateur de premier boot QWERTY/AZERTY et affichage | Implémenté et testé dans QEMU ; persistance disque du clavier à valider sur matériel réel |
 | 11 | Framework bus/appareils/drivers, PCI et USB HID UHCI | Implémenté et testé dans QEMU sur ports racine et hubs synchrones ; hotplug, xHCI et matériel réel restant à faire |
-| 12 | Permissions owner/group/mode des fichiers et dossiers RAMFS | Implémenté et testé avec root/alice/guest ; arborescence volatile, métadonnées DiskFS v3 et liens restant à faire |
+| 12 | Permissions owner/group/mode des fichiers et dossiers RAMFS | Implémenté et testé avec root/alice/guest ; persistance v3 validée, liens symboliques restant à faire |
 
 ## Limites volontaires des étapes 2 à 8
 
@@ -269,7 +270,7 @@ VGA text mode: OK
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1, QWERTY/AZERTY, Shift et F1–F4, pas encore tous les modificateurs ou le pavé numérique. Le choix d’affichage de `setup` reste limité à la session et n’est pas sauvegardé.
 - Le driver USB est limité à UHCI, aux ports racine et aux hubs énumérés synchrone au boot (8 ports, profondeur 2) avec les interfaces HID boot clavier/souris ; xHCI/OHCI/EHCI, le hotplug et USB mass storage ne sont pas implémentés. Voir [le framework de drivers](docs/driver-framework.md).
 - Le scheduler est volontairement minimal : round-robin, pas de files de priorité, de synchronisation ou de protection mémoire par tâche.
-- Le RAMFS est arborescent mais entièrement volatile : 16 fichiers et 16 dossiers, chemins de 127 caractères maximum, pas de liens ni de journal. Il applique owner/group/mode aux fichiers et dossiers ; la racine est `root:users 0775` et les nouveaux dossiers sont `0755`. DiskFS v2 reste à plat et ne stocke ni arborescence ni permissions : seuls les fichiers racine sont synchronisés, les fichiers imbriqués restent RAM-only. DiskFS v2 est limité à 16 fichiers de 2048 octets ; ses double slots, copies redondantes et journal de métadonnées protègent contre les coupures, mais les contenus ne sont pas journalisés individuellement et n’ont pas de checksum propre.
+- Le RAMFS est arborescent et volatile par défaut : 16 fichiers et 16 dossiers, chemins de 127 caractères maximum, pas de liens. Avec `format v3 confirm`, son arborescence et ses owner/group/mode sont persistants dans DiskFS v3 ; DiskFS v2 reste à plat et ne synchronise que les fichiers racine. DiskFS v3 stocke 32 entrées de 192 octets et nécessite 182 secteurs ; les deux formats ont des journals de métadonnées, mais les contenus ne sont pas journalisés individuellement et n’ont pas de checksum propre.
 - Les backends disque sont ATA PIO primaire master, un port AHCI et NVMe jusqu’à 16 namespaces énumérés, un actif à la fois (512 octets natifs, 4 Kio émulé) ; autres formats, BAR haut, NCQ et USB/SD restent à faire. DiskFS reste réservé à un disque de données dédié.
 - Le bureau graphique est minimal : pas de composition, de redimensionnement ou de gestion avancée des fenêtres.
 - L’horloge graphique affiche l’uptime PIT, pas une heure temps réel ; la résolution minimale acceptée est 800×600.

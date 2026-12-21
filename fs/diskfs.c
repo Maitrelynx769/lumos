@@ -1,4 +1,5 @@
 #include "diskfs.h"
+#include "diskfs_v3.h"
 #include "ramfs.h"
 #include "../drivers/block.h"
 #include "../kernel/heap.h"
@@ -414,6 +415,7 @@ static int load_files(void) {
 }
 
 static int diskfs_init_with_backend(int nvme_only) {
+    diskfs_v3_reset();
     active = 0;
     block_ready = 0;
     backup_ready = 0;
@@ -426,6 +428,9 @@ static int diskfs_init_with_backend(int nvme_only) {
     }
     block_ready = 1;
     uint32_t sector_total = block_sector_count();
+    if (diskfs_v3_probe()) {
+        return diskfs_v3_init();
+    }
     if (sector_total < DISKFS_MIN_SECTORS) {
         return -1;
     }
@@ -489,7 +494,12 @@ int diskfs_init_nvme(void) {
 }
 
 int diskfs_format(void) {
+    diskfs_v3_reset();
     if (!block_ready || block_sector_count() < DISKFS_JOURNAL_MIN_SECTORS) {
+        return -1;
+    }
+    if (diskfs_v3_invalidate() != 0) {
+        active = 0;
         return -1;
     }
     backup_ready = 1;
@@ -527,6 +537,21 @@ int diskfs_format(void) {
     return 0;
 }
 
+int diskfs_format_v3(void) {
+    int status = diskfs_v3_format();
+    if (status == 0) {
+        active = 0;
+    }
+    return status;
+}
+
+int diskfs_version(void) {
+    if (diskfs_v3_is_active()) {
+        return DISKFS_VERSION_V3;
+    }
+    return active ? superblock.version : 0;
+}
+
 static int write_data_slots(uint32_t first_sector, const void *data, size_t size) {
     for (size_t sector = 0; sector < DISKFS_FILE_SECTORS; ++sector) {
         memset(sector_buffer, 0, sizeof(sector_buffer));
@@ -544,6 +569,9 @@ static int write_data_slots(uint32_t first_sector, const void *data, size_t size
 }
 
 int diskfs_save_file(const char *path, const void *data, size_t size) {
+    if (diskfs_v3_is_active()) {
+        return diskfs_v3_save_file(path, data, size);
+    }
     char name[12];
     if (!active || superblock.version < DISKFS_VERSION || normalize_name(path, name) != 0 ||
         size > DISKFS_MAX_FILE_SIZE || (size > 0 && data == 0)) {
@@ -600,6 +628,9 @@ int diskfs_save_file(const char *path, const void *data, size_t size) {
 }
 
 int diskfs_delete_file(const char *path) {
+    if (diskfs_v3_is_active()) {
+        return diskfs_v3_delete_file(path);
+    }
     char name[12];
     if (!active || superblock.version < DISKFS_VERSION || normalize_name(path, name) != 0) {
         return -1;
@@ -623,6 +654,27 @@ int diskfs_delete_file(const char *path) {
     return 0;
 }
 
+int diskfs_make_directory(const char *path) {
+    if (diskfs_v3_is_active()) {
+        return diskfs_v3_make_directory(path);
+    }
+    return -1;
+}
+
+int diskfs_remove_directory(const char *path) {
+    if (diskfs_v3_is_active()) {
+        return diskfs_v3_remove_directory(path);
+    }
+    return -1;
+}
+
+int diskfs_set_mode(const char *path, uint16_t mode) {
+    if (diskfs_v3_is_active()) {
+        return diskfs_v3_set_mode(path, mode);
+    }
+    return -1;
+}
+
 static int fsck_state_different(const struct diskfs_fsck_copy *left,
                                 const struct diskfs_fsck_copy *right) {
     return metadata_crc32(&left->sb, sizeof(left->sb)) !=
@@ -632,6 +684,9 @@ static int fsck_state_different(const struct diskfs_fsck_copy *left,
 }
 
 int diskfs_fsck(int repair) {
+    if (diskfs_v3_probe()) {
+        return diskfs_v3_fsck(repair);
+    }
     if (!block_ready) {
         return DISKFS_FSCK_ERROR;
     }
@@ -737,9 +792,12 @@ int diskfs_fsck(int repair) {
 }
 
 int diskfs_is_active(void) {
-    return active;
+    return active || diskfs_v3_is_active();
 }
 
 int diskfs_is_read_only(void) {
+    if (diskfs_v3_is_active()) {
+        return 0;
+    }
     return active && superblock.version < DISKFS_VERSION;
 }
