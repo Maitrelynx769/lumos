@@ -145,7 +145,7 @@ def run_atomic(qemu, image, disk, prefix, backend):
 
     metadata = {}
     with open(disk, "rb") as stream:
-        for lba in (0, 1, 66, 67):
+        for lba in (0, 1, 66, 67, 132, 133, 134, 135, 136, 137):
             stream.seek(lba * 512)
             metadata[lba] = stream.read(512)
 
@@ -185,6 +185,67 @@ def run_atomic(qemu, image, disk, prefix, backend):
     finally:
         stop_qemu(process, connection)
     print("DiskFS interrupted-write fallback: OK")
+
+
+def run_journal(qemu, image, disk, prefix, backend):
+    first_log = prefix + "-journal-first.log"
+    second_log = prefix + "-journal-second.log"
+    third_log = prefix + "-journal-third.log"
+    fourth_log = prefix + "-journal-fourth.log"
+
+    process, connection = start_qemu(qemu, image, disk, first_log, backend)
+    try:
+        prepare_diskfs(connection, first_log, backend)
+        send_text(connection, "format confirm\n")
+        wait_for(first_log, "Data disk formatted")
+        send_text(connection, "write hello.txt old-data\n")
+        wait_for(first_log, "written to RAMFS and disk")
+    finally:
+        stop_qemu(process, connection)
+
+    old_metadata = {}
+    with open(disk, "rb") as stream:
+        for lba in (0, 1, 66, 67):
+            stream.seek(lba * 512)
+            old_metadata[lba] = stream.read(512)
+
+    process, connection = start_qemu(qemu, image, disk, second_log, backend)
+    try:
+        prepare_diskfs(connection, second_log, backend)
+        wait_diskfs_mounted(second_log, backend)
+        send_text(connection, "write hello.txt new-data\n")
+        wait_for(second_log, "written to RAMFS and disk")
+    finally:
+        stop_qemu(process, connection)
+
+    with open(disk, "r+b") as stream:
+        for lba, data in old_metadata.items():
+            stream.seek(lba * 512)
+            stream.write(data)
+
+    process, connection = start_qemu(qemu, image, disk, third_log, backend)
+    try:
+        prepare_diskfs(connection, third_log, backend)
+        wait_diskfs_mounted(third_log, backend)
+        send_text(connection, "cat hello.txt\n")
+        wait_for(third_log, "\nnew-data\n")
+    finally:
+        stop_qemu(process, connection)
+
+    with open(disk, "r+b") as stream:
+        for lba in (0, 1, 66, 67):
+            stream.seek(lba * 512)
+            stream.write(b"X" * 512)
+
+    process, connection = start_qemu(qemu, image, disk, fourth_log, backend)
+    try:
+        prepare_diskfs(connection, fourth_log, backend)
+        wait_diskfs_mounted(fourth_log, backend)
+        send_text(connection, "cat hello.txt\n")
+        wait_for(fourth_log, "\nnew-data\n")
+    finally:
+        stop_qemu(process, connection)
+    print("DiskFS journal replay: OK")
 
 
 def run_namespaces(qemu, image, disk, prefix, backend):
@@ -237,8 +298,8 @@ def run_namespaces(qemu, image, disk, prefix, backend):
 def main():
     if (len(sys.argv) not in (3, 4, 5) or
             (len(sys.argv) >= 4 and sys.argv[3] not in ("ata", "ahci", "nvme", "nvme4k", "nvme2", "nvme4k2")) or
-            (len(sys.argv) == 5 and sys.argv[4] not in ("recover", "atomic", "namespaces"))):
-        print("usage: test-persistence.py IMAGE WORK_PREFIX [ata|ahci|nvme|nvme4k|nvme2|nvme4k2] [recover|atomic|namespaces]", file=sys.stderr)
+            (len(sys.argv) == 5 and sys.argv[4] not in ("recover", "atomic", "namespaces", "journal"))):
+        print("usage: test-persistence.py IMAGE WORK_PREFIX [ata|ahci|nvme|nvme4k|nvme2|nvme4k2] [recover|atomic|namespaces|journal]", file=sys.stderr)
         return 2
     backend = sys.argv[3] if len(sys.argv) >= 4 else ""
     mode = sys.argv[4] if len(sys.argv) == 5 else ""
@@ -258,6 +319,9 @@ def main():
     try:
         if mode == "atomic":
             run_atomic(qemu, image, disk, prefix, backend)
+            return 0
+        if mode == "journal":
+            run_journal(qemu, image, disk, prefix, backend)
             return 0
         if mode == "namespaces":
             run_namespaces(qemu, image, disk, prefix, backend)

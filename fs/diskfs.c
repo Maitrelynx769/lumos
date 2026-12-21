@@ -17,6 +17,12 @@
 #define DISKFS_BACKUP_MIN_SECTORS 68
 #define DISKFS_ENTRY_USED 1U
 #define DISKFS_ENTRY_SECOND_SLOT (1U << 31)
+#define DISKFS_JOURNAL_VERSION 1
+#define DISKFS_JOURNAL_START 132
+#define DISKFS_JOURNAL_SLOT_SECTORS 3
+#define DISKFS_JOURNAL_SLOTS 2
+#define DISKFS_JOURNAL_MIN_SECTORS (DISKFS_JOURNAL_START + DISKFS_JOURNAL_SLOTS * DISKFS_JOURNAL_SLOT_SECTORS)
+#define DISKFS_JOURNAL_COMMITTED 0x434F4D4DU
 
 struct diskfs_superblock {
     uint8_t magic[8];
@@ -44,21 +50,40 @@ struct diskfs_directory {
     struct diskfs_entry entries[DISKFS_MAX_FILES];
 } __attribute__((packed));
 
+struct diskfs_journal_header {
+    uint8_t magic[8];
+    uint32_t version;
+    uint32_t sequence;
+    uint32_t committed;
+    uint32_t superblock_checksum;
+    uint32_t directory_checksum;
+    uint32_t checksum;
+    uint8_t reserved[480];
+} __attribute__((packed));
+
 _Static_assert(sizeof(struct diskfs_superblock) == BLOCK_SECTOR_SIZE,
                "diskfs superblock must fit in one sector");
 _Static_assert(sizeof(struct diskfs_directory) == BLOCK_SECTOR_SIZE,
                "diskfs directory must fit in one sector");
+_Static_assert(sizeof(struct diskfs_journal_header) == BLOCK_SECTOR_SIZE,
+               "diskfs journal header must fit in one sector");
 
 static struct diskfs_superblock superblock;
 static struct diskfs_directory directory;
 static struct diskfs_superblock backup_superblock;
 static struct diskfs_directory backup_directory;
+static struct diskfs_journal_header journal_headers[DISKFS_JOURNAL_SLOTS];
+static struct diskfs_superblock journal_superblocks[DISKFS_JOURNAL_SLOTS];
+static struct diskfs_directory journal_directories[DISKFS_JOURNAL_SLOTS];
+static int journal_valid[DISKFS_JOURNAL_SLOTS];
 static uint8_t sector_buffer[BLOCK_SECTOR_SIZE];
 static int block_ready;
 static int backup_ready;
+static int journal_ready;
 static int active;
 
 static const uint8_t diskfs_magic[8] = {'L', 'U', 'M', 'O', 'S', 'F', 'S', '1'};
+static const uint8_t diskfs_journal_magic[8] = {'L', 'U', 'M', 'O', 'S', 'J', 'O', 'U'};
 
 static uint32_t metadata_crc32(const void *data, size_t size) {
     const uint8_t *bytes = data;
@@ -211,6 +236,47 @@ static int read_metadata(uint32_t sb_lba, uint32_t directory_lba,
     return 1;
 }
 
+static uint32_t journal_header_crc(const struct diskfs_journal_header *value) {
+    return metadata_crc32(value, 28);
+}
+
+static int valid_journal_header(const struct diskfs_journal_header *value) {
+    for (size_t index = 0; index < sizeof(diskfs_journal_magic); ++index) {
+        if (value->magic[index] != diskfs_journal_magic[index]) {
+            return 0;
+        }
+    }
+    return value->version == DISKFS_JOURNAL_VERSION &&
+           value->committed == DISKFS_JOURNAL_COMMITTED && value->sequence != 0 &&
+           value->checksum == journal_header_crc(value);
+}
+
+static uint32_t journal_lba(int slot, int part) {
+    return DISKFS_JOURNAL_START + (uint32_t)slot * DISKFS_JOURNAL_SLOT_SECTORS + (uint32_t)part;
+}
+
+static int read_journal_slot(int slot, struct diskfs_journal_header *header,
+                             struct diskfs_superblock *sb, struct diskfs_directory *dir) {
+    uint32_t lba = journal_lba(slot, 0);
+    if (block_read_sector(lba, header) != 0) {
+        return -1;
+    }
+    if (!valid_journal_header(header)) {
+        return 0;
+    }
+    if (block_read_sector(lba + 1, sb) != 0 || block_read_sector(lba + 2, dir) != 0) {
+        return -1;
+    }
+    if (header->superblock_checksum != metadata_crc32(sb, sizeof(*sb)) ||
+        header->directory_checksum != metadata_crc32(dir, sizeof(*dir)) ||
+        header->sequence != sb->sequence || sb->version < DISKFS_VERSION ||
+        !valid_superblock(sb) || validate_directory(sb, dir) != 0 ||
+        sb->directory_checksum != metadata_crc32(dir, sizeof(*dir))) {
+        return 0;
+    }
+    return 1;
+}
+
 static struct diskfs_entry *find_entry(const char *name) {
     for (size_t index = 0; index < DISKFS_MAX_FILES; ++index) {
         if ((directory.entries[index].flags & DISKFS_ENTRY_USED) != 0 &&
@@ -221,9 +287,65 @@ static struct diskfs_entry *find_entry(const char *name) {
     return 0;
 }
 
+static int choose_journal_slot(void) {
+    if (!journal_valid[0] && !journal_valid[1]) {
+        return -1;
+    }
+    if (!journal_valid[0]) {
+        return 1;
+    }
+    if (!journal_valid[1]) {
+        return 0;
+    }
+    return journal_headers[0].sequence <= journal_headers[1].sequence ? 0 : 1;
+}
+
+static int write_journal_slot(int slot, const struct diskfs_superblock *sb,
+                              const struct diskfs_directory *dir) {
+    struct diskfs_journal_header header;
+    uint32_t lba = journal_lba(slot, 0);
+    journal_valid[slot] = 0;
+    journal_ready = journal_valid[0] || journal_valid[1];
+    memset(&header, 0, sizeof(header));
+    memcpy(header.magic, diskfs_journal_magic, sizeof(header.magic));
+    header.version = DISKFS_JOURNAL_VERSION;
+    header.sequence = sb->sequence;
+    header.superblock_checksum = metadata_crc32(sb, sizeof(*sb));
+    header.directory_checksum = metadata_crc32(dir, sizeof(*dir));
+    header.checksum = journal_header_crc(&header);
+    if (block_write_sector(lba, &header) != 0 ||
+        block_write_sector(lba + 1, sb) != 0 || block_write_sector(lba + 2, dir) != 0) {
+        return -1;
+    }
+    header.committed = DISKFS_JOURNAL_COMMITTED;
+    header.checksum = journal_header_crc(&header);
+    if (block_write_sector(lba, &header) != 0) {
+        return -1;
+    }
+    journal_headers[slot] = header;
+    journal_superblocks[slot] = *sb;
+    journal_directories[slot] = *dir;
+    journal_valid[slot] = 1;
+    journal_ready = 1;
+    return 0;
+}
+
 static int sync_metadata(void) {
     ++superblock.sequence;
     update_metadata_checksums();
+    if (journal_ready && (journal_valid[0] || journal_valid[1])) {
+        int slot = choose_journal_slot();
+        if (slot < 0 || write_journal_slot(slot, &superblock, &directory) != 0) {
+            return -1;
+        }
+        if (backup_ready) {
+            (void)block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &directory);
+            (void)block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &superblock);
+        }
+        (void)block_write_sector(1, &directory);
+        (void)block_write_sector(0, &superblock);
+        return 0;
+    }
     if (backup_ready) {
         if (block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &directory) != 0 ||
             block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &superblock) != 0) {
@@ -285,6 +407,9 @@ static int diskfs_init_with_backend(int nvme_only) {
     active = 0;
     block_ready = 0;
     backup_ready = 0;
+    journal_ready = 0;
+    journal_valid[0] = 0;
+    journal_valid[1] = 0;
     int block_status = nvme_only ? block_init_nvme() : block_init();
     if (block_status != 0) {
         return 0;
@@ -301,15 +426,38 @@ static int diskfs_init_with_backend(int nvme_only) {
         backup = read_metadata(DISKFS_BACKUP_SUPERBLOCK_LBA, DISKFS_BACKUP_DIRECTORY_LBA,
                                &backup_superblock, &backup_directory);
     }
-    if (primary != 1 && backup != 1) {
-        if (primary == 0 && backup == 0) {
-            return 0;
-        }
-        return -1;
-    }
+    int have_metadata = primary == 1 || backup == 1;
     if (backup == 1 && (primary != 1 || backup_superblock.sequence > superblock.sequence)) {
         superblock = backup_superblock;
         directory = backup_directory;
+    }
+    int have_journal = 0;
+    if (sector_total >= DISKFS_JOURNAL_MIN_SECTORS) {
+        for (size_t slot = 0; slot < DISKFS_JOURNAL_SLOTS; ++slot) {
+            int status = read_journal_slot((int)slot, &journal_headers[slot],
+                                           &journal_superblocks[slot], &journal_directories[slot]);
+            if (status == 1) {
+                journal_valid[slot] = 1;
+                have_journal = 1;
+            }
+        }
+    }
+    if (have_journal) {
+        journal_ready = 1;
+        for (size_t slot = 0; slot < DISKFS_JOURNAL_SLOTS; ++slot) {
+            if (journal_valid[slot] &&
+                (!have_metadata || journal_superblocks[slot].sequence >= superblock.sequence)) {
+                superblock = journal_superblocks[slot];
+                directory = journal_directories[slot];
+                have_metadata = 1;
+            }
+        }
+    }
+    if (!have_metadata) {
+        if (primary == 0 && backup == 0 && !have_journal) {
+            return 0;
+        }
+        return -1;
     }
     if (superblock.version >= DISKFS_VERSION && sector_total < DISKFS_V2_MIN_SECTORS) {
         return -1;
@@ -331,10 +479,19 @@ int diskfs_init_nvme(void) {
 }
 
 int diskfs_format(void) {
-    if (!block_ready || block_sector_count() < DISKFS_V2_MIN_SECTORS) {
+    if (!block_ready || block_sector_count() < DISKFS_JOURNAL_MIN_SECTORS) {
         return -1;
     }
     backup_ready = 1;
+    journal_ready = 0;
+    journal_valid[0] = 0;
+    journal_valid[1] = 0;
+    memset(sector_buffer, 0, sizeof(sector_buffer));
+    if (block_write_sector(journal_lba(0, 0), sector_buffer) != 0 ||
+        block_write_sector(journal_lba(1, 0), sector_buffer) != 0) {
+        active = 0;
+        return -1;
+    }
     memset(&superblock, 0, sizeof(superblock));
     memcpy(superblock.magic, diskfs_magic, sizeof(diskfs_magic));
     superblock.version = DISKFS_VERSION;
@@ -348,6 +505,10 @@ int diskfs_format(void) {
     if (block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &directory) != 0 ||
         block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &superblock) != 0 ||
         block_write_sector(1, &directory) != 0 || block_write_sector(0, &superblock) != 0) {
+        active = 0;
+        return -1;
+    }
+    if (write_journal_slot(0, &superblock, &directory) != 0) {
         active = 0;
         return -1;
     }
