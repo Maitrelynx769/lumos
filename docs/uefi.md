@@ -71,7 +71,7 @@ Ce target utilise `scripts/test-secure-boot.py` et les fichiers OVMF Secure Boot
 2. signe une **copie** de `build/lumos-uefi-usb.img` avec `sbsign` ; l’image source n’est pas modifiée ;
 3. enroll la clé publique dans PK, KEK et db d’une copie jetable des variables OVMF, puis active `SecureBootEnable` ;
 4. boote QEMU en machine `q35` avec `OVMF_CODE_4M.secboot.fd` et vérifie que l’image signée atteint `GUI: OK` et `lumos> ` ;
-5. vérifie que l’image originale non signée est refusée avec `Access Denied` et `No bootable option or device was found`.
+5. vérifie que l’image originale non signée est refusée avec `Access Denied` et qu’elle n’atteint pas le noyau Lumos.
 
 Les disques QEMU utilisent `snapshot=on` : aucune image source ni aucun périphérique physique n’est écrit. Les variables OVMF sont des copies jetables. Les chemins peuvent être remplacés avec `SECURE_BOOT_CODE` et `SECURE_BOOT_VARS` dans le Makefile.
 

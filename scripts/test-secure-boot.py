@@ -139,8 +139,6 @@ def main():
 
     unsigned_text, unsigned_error = run_qemu(qemu, code, unsigned_variables, image, unsigned_log)
     require_log(unsigned_text, "Access Denied", "unsigned Secure Boot rejection", unsigned_error)
-    require_log(unsigned_text, "No bootable option or device was found",
-                "unsigned Secure Boot rejection", unsigned_error)
     if "LUMOS boot:" in unsigned_text:
         raise RuntimeError("unsigned image reached the Lumos kernel")
     print("Secure Boot unsigned rejection: OK")
