@@ -364,20 +364,21 @@ int ramfs_remove_file(const char *path) {
     return 0;
 }
 
-int ramfs_make_directory(const char *path) {
+static int make_directory(const char *path, int import, uint32_t owner_uid,
+                          uint32_t owner_gid, uint16_t mode) {
     struct ramfs_entry *entry;
     struct ramfs_entry *parent;
     char name[RAMFS_NAME_MAX];
     int directory_only;
-    int status = resolve_path(path, 1, 1, &entry, &parent, name, &directory_only);
+    int status = resolve_path(path, 1, import ? 0 : 1, &entry, &parent, name, &directory_only);
     if (status != 0) {
         return status;
     }
     (void)directory_only;
-    if (entry != 0 || parent == 0 || name[0] == '\0') {
+    if (entry != 0 || parent == 0 || name[0] == '\0' || mode > 0777) {
         return -1;
     }
-    if (accounts_check_permission(parent->owner_uid, parent->owner_gid, parent->mode,
+    if (!import && accounts_check_permission(parent->owner_uid, parent->owner_gid, parent->mode,
                                   ACCOUNT_PERMISSION_WRITE | ACCOUNT_PERMISSION_EXEC) != 0) {
         return RAMFS_PERMISSION_DENIED;
     }
@@ -392,9 +393,32 @@ int ramfs_make_directory(const char *path) {
     directory->parent = parent;
     memcpy(directory->name, name, strlen(name) + 1);
     memcpy(directory->path, entry_path, strlen(entry_path) + 1);
-    directory->owner_uid = accounts_current_uid();
-    directory->owner_gid = accounts_current_gid();
-    directory->mode = RAMFS_DEFAULT_DIR_MODE;
+    if (import) {
+        directory->owner_uid = owner_uid;
+        directory->owner_gid = owner_gid;
+        directory->mode = mode;
+    } else {
+        directory->owner_uid = accounts_current_uid();
+        directory->owner_gid = accounts_current_gid();
+        directory->mode = RAMFS_DEFAULT_DIR_MODE;
+    }
+    return 0;
+}
+
+int ramfs_make_directory(const char *path) {
+    return make_directory(path, 0, 0, 0, RAMFS_DEFAULT_DIR_MODE);
+}
+
+int ramfs_import_directory(const char *path, uint32_t owner_uid, uint32_t owner_gid,
+                           uint16_t mode) {
+    return make_directory(path, 1, owner_uid, owner_gid, mode);
+}
+
+int ramfs_import_root_mode(uint16_t mode) {
+    if (!initialized || mode > 0777) {
+        return -1;
+    }
+    root_directory.mode = mode;
     return 0;
 }
 
@@ -590,6 +614,35 @@ int ramfs_root_file_name(const char *path, char *name, size_t size) {
         return -1;
     }
     memcpy(name, resolved_name, strlen(resolved_name) + 1);
+    return 0;
+}
+
+int ramfs_canonical_path(const char *path, char *output, size_t size) {
+    struct ramfs_entry *entry;
+    struct ramfs_entry *parent;
+    char name[RAMFS_NAME_MAX];
+    char canonical[RAMFS_PATH_MAX];
+    int directory_only;
+    if (output == 0 || size == 0) {
+        return -1;
+    }
+    int status = resolve_path(path, 1, 0, &entry, &parent, name, &directory_only);
+    if (status != 0) {
+        return status;
+    }
+    (void)directory_only;
+    if (entry != 0) {
+        if (strlen(entry->path) >= size) {
+            return -1;
+        }
+        memcpy(output, entry->path, strlen(entry->path) + 1);
+        return 0;
+    }
+    if (parent == 0 || name[0] == '\0' || make_entry_path(parent, name, canonical) != 0 ||
+        strlen(canonical) >= size) {
+        return -1;
+    }
+    memcpy(output, canonical, strlen(canonical) + 1);
     return 0;
 }
 
