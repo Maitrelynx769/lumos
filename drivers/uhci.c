@@ -55,7 +55,7 @@ _Static_assert(sizeof(struct uhci_td) == 16, "invalid UHCI TD layout");
 struct uhci_port {
     uint16_t base;
     uint8_t low_speed;
-    uint8_t toggles[16];
+    uint8_t toggles[128][16];
 };
 
 static uint16_t controller_base;
@@ -117,8 +117,9 @@ static int wait_descriptors(void) {
 
 static int control_transfer(struct uhci_port *port, uint8_t address, uint8_t endpoint,
                             uint8_t request_type, uint8_t request, uint16_t value,
-                            uint16_t index, void *data, uint16_t length, uint16_t max_packet) {
-    if (port == 0 || length > sizeof(data_buffer) || max_packet == 0 || max_packet > 64) {
+                            uint16_t index, void *data, uint16_t length, uint16_t max_packet,
+                            uint8_t low_speed) {
+    if (port == 0 || address > 127 || length > sizeof(data_buffer) || max_packet == 0 || max_packet > 64) {
         return -1;
     }
     setup_buffer[0] = request_type;
@@ -129,7 +130,7 @@ static int control_transfer(struct uhci_port *port, uint8_t address, uint8_t end
     setup_buffer[5] = (uint8_t)(index >> 8);
     setup_buffer[6] = (uint8_t)length;
     setup_buffer[7] = (uint8_t)(length >> 8);
-    uint32_t status = TD_CTRL_ACTIVE | (3U << 27) | (port->low_speed ? TD_CTRL_LS : 0);
+    uint32_t status = TD_CTRL_ACTIVE | (3U << 27) | (low_speed ? TD_CTRL_LS : 0);
     descriptor_count = 0;
     fill_descriptor(descriptor_count++, status,
                     make_token(USB_PID_SETUP, address, 0, 0, 8), setup_buffer);
@@ -171,14 +172,15 @@ static int control_transfer(struct uhci_port *port, uint8_t address, uint8_t end
 }
 
 static int interrupt_in(struct uhci_port *port, uint8_t address, uint8_t endpoint,
-                        void *data, uint16_t length, uint16_t max_packet) {
-    if (port == 0 || endpoint >= 16 || length == 0 || length > sizeof(data_buffer) ||
+                        void *data, uint16_t length, uint16_t max_packet,
+                        uint8_t low_speed) {
+    if (port == 0 || address > 127 || endpoint >= 16 || length == 0 || length > sizeof(data_buffer) ||
         max_packet == 0 || max_packet > 64) {
         return -1;
     }
-    uint8_t toggle = port->toggles[endpoint];
+    uint8_t toggle = port->toggles[address][endpoint];
     uint32_t status = TD_CTRL_ACTIVE | (3U << 27) | TD_CTRL_SPD |
-                      (port->low_speed ? TD_CTRL_LS : 0);
+                      (low_speed ? TD_CTRL_LS : 0);
     descriptor_count = 1;
     fill_descriptor(0, status, make_token(USB_PID_IN, address, endpoint, toggle, length), data_buffer);
     start_descriptors();
@@ -209,20 +211,22 @@ static int interrupt_in(struct uhci_port *port, uint8_t address, uint8_t endpoin
         actual = length;
     }
     memcpy(data, data_buffer, actual);
-    port->toggles[endpoint] = toggle ^ 1;
+    port->toggles[address][endpoint] = toggle ^ 1;
     return actual;
 }
 
 static int host_control(void *context, uint8_t address, uint8_t endpoint,
                         uint8_t request_type, uint8_t request, uint16_t value,
-                        uint16_t index, void *data, uint16_t length, uint16_t max_packet) {
+                        uint16_t index, void *data, uint16_t length, uint16_t max_packet,
+                        uint8_t low_speed) {
     return control_transfer(context, address, endpoint, request_type, request, value,
-                            index, data, length, max_packet);
+                            index, data, length, max_packet, low_speed);
 }
 
 static int host_interrupt_in(void *context, uint8_t address, uint8_t endpoint,
-                             void *data, uint16_t length, uint16_t max_packet) {
-    return interrupt_in(context, address, endpoint, data, length, max_packet);
+                             void *data, uint16_t length, uint16_t max_packet,
+                             uint8_t low_speed) {
+    return interrupt_in(context, address, endpoint, data, length, max_packet, low_speed);
 }
 
 static void delay(void) {
@@ -291,7 +295,7 @@ static void enumerate_ports(void) {
             .control = host_control,
             .interrupt_in = host_interrupt_in
         };
-        (void)usb_enumerate_device(&host, index, (uint8_t)(index + 1));
+        (void)usb_enumerate_device(&host, index, ports[index].low_speed);
     }
 }
 

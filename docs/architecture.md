@@ -151,7 +151,7 @@ L’API `accounts_check_permission` applique les bits owner/group/other `rwx`, l
 
 ## Framework de drivers et USB HID
 
-Le registre commun `driver_register_device`/`driver_register_driver` associe les périphériques PCI et USB à leurs drivers. Le driver UHCI énumère les deux ports racine et fournit les transferts de contrôle et interrupt IN ; la couche HID connecte les claviers et souris boot aux chemins clavier/souris existants. Le détail, le test `make test-usb-hid` et les limites sont dans [le guide du framework](driver-framework.md).
+Le registre commun `driver_register_device`/`driver_register_driver` associe les périphériques PCI et USB à leurs drivers. Le driver UHCI énumère les ports racine et les hubs synchrones au boot et fournit les transferts de contrôle et interrupt IN ; la couche HID connecte les claviers et souris boot aux chemins clavier/souris existants. Le détail, les tests `make test-usb-hid` et `make test-usb-hub`, et les limites sont dans [le guide du framework](driver-framework.md).
 
 ## Frontières futures
 

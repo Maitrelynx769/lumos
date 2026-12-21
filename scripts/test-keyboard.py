@@ -112,6 +112,7 @@ def main():
             pass
     qemu = os.environ.get("QEMU", "qemu-system-x86_64")
     usb_hid = os.environ.get("LUMOS_USB_HID_TEST") == "1"
+    usb_hub = os.environ.get("LUMOS_USB_HUB_TEST") == "1"
     qemu_args = [
         qemu,
         "-cdrom", image,
@@ -121,7 +122,13 @@ def main():
         "-monitor", "unix:" + monitor + ",server=on,wait=off",
         "-no-reboot",
     ]
-    if usb_hid:
+    if usb_hub:
+        qemu_args += [
+            "-usb",
+            "-device", "usb-kbd",
+            "-device", "usb-mouse",
+        ]
+    elif usb_hid:
         qemu_args += [
             "-usb",
             "-device", "usb-kbd,bus=usb-bus.0,port=1",
@@ -149,7 +156,7 @@ def main():
             time.sleep(0.1)
         if connection is None:
             raise RuntimeError("QEMU monitor is unavailable")
-        if usb_hid:
+        if usb_hid or usb_hub:
             wait_for(log, "USB HID: bound=2")
         wait_for(log, "GUI: OK")
         wait_for(log, "lumos> ")

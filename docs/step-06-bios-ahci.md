@@ -114,7 +114,7 @@ L’ISO GRUB produit par le Makefile est une image hybride BIOS. Les commandes `
 - L’installateur copie l’ISO hybride ; il ne configure pas l’UEFI et ne gère pas les mises à jour du firmware.
 - Un seul port AHCI et un seul disque sont gérés ; pas de NCQ ni de multiplicateur de ports.
 - ABAR/BAR doit être dans les 4 premiers GiB ; les adresses MMIO hautes ne sont pas encore mappées.
-- Le boot UEFI est documenté dans [le guide UEFI](uefi.md), mais l’installateur UEFI sur disque interne, les formats NVMe autres que 512/4 Kio et USB mass storage restent absents. L’USB HID UHCI est disponible uniquement sur les ports racine, sans hubs ; voir [le framework de drivers](driver-framework.md).
+- Le boot UEFI est documenté dans [le guide UEFI](uefi.md), mais l’installateur UEFI sur disque interne, les formats NVMe autres que 512/4 Kio et USB mass storage restent absents. L’USB HID UHCI prend en charge les ports racine et les hubs énumérés synchrone au boot, sans hotplug ; voir [le framework de drivers](driver-framework.md).
 - La RAM est limitée à 64 GiB par l’allocateur et les mappings ; SMP et APIC restent absents.
 - DiskFS v2 utilise deux slots et des métadonnées redondantes pour protéger les écritures contre une coupure, mais ne fournit pas un journal applicatif complet.
 

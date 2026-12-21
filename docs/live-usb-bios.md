@@ -67,7 +67,7 @@ Block backend: ahci
 Puis le shell `lumos>` doit apparaître. Tu peux utiliser `help`, `ls` et `cat hello.txt`.
 
 - Si le backend est `none`, arrête le test et note le modèle du contrôleur SATA et de la carte mère. Ne forme pas le disque.
-- Si le clavier ne répond pas, essaie un clavier **PS/2**. Le clavier USB HID UHCI est pris en charge sur les ports racine, mais pas à travers un hub.
+- Si le clavier ne répond pas, essaie un clavier **PS/2**. L’USB HID UHCI prend en charge les ports racine et les hubs énumérés au boot, mais pas le hotplug.
 - Si le framebuffer ne s’initialise pas, utilise l’ISO texte `build/lumos-text.iso` pour le diagnostic.
 
 ## 5. Quitter sans modifier le disque
@@ -81,7 +81,7 @@ Ne lance pas `format confirm`. Pour un simple test live, évite aussi `write` et
 - Test matériel réel pas encore effectué par le développement dans le sandbox.
 - Un seul port AHCI et un seul disque sont pris en charge.
 - ABAR doit être dans les 4 premiers GiB.
-- Pas de formats NVMe autres que 512/4 Kio, USB mass storage, SMP ou APIC. L’USB HID est limité à UHCI et aux ports racine ; pour l’UEFI, voir [le guide UEFI](uefi.md).
+- Pas de formats NVMe autres que 512/4 Kio, USB mass storage, SMP ou APIC. L’USB HID est limité à UHCI et à l’énumération synchrone des hubs ; pour l’UEFI, voir [le guide UEFI](uefi.md).
 - DiskFS v2 utilise des slots redondants, mais il ne faut pas l’utiliser sur le disque système sans sauvegarde et sans avoir validé le backend matériel.
 
 Voir aussi [le chemin technique BIOS/AHCI](step-06-bios-ahci.md).
