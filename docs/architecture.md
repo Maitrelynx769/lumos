@@ -49,8 +49,8 @@ Le noyau est lié à `1 MiB`. La pagination identité permet au code, aux donné
 | `kernel/scheduler.c` | Tâches, frames de contexte et round-robin |
 | `kernel/console.c` | Sortie unifiée VGA et série |
 | `kernel/shell.c` | Édition de ligne et commandes interactives |
-| `fs/ramfs.c` | Fichiers en RAM, listing, lecture, suppression et vidage |
-| `fs/diskfs.c` | DiskFS v2, double slot, métadonnées redondantes et persistance des fichiers |
+| `fs/ramfs.c` | Fichiers et dossiers en RAM, chemins, permissions, listing et vidage |
+| `fs/diskfs.c` | DiskFS v2, double slot, journal de métadonnées, fsck et persistance |
 | `kernel/main.c` | Ordre d’initialisation et auto-tests |
 | `drivers/gdt.*` | Descripteur GDT et rechargement des segments |
 | `drivers/idt.*` | Portes d’interruption, stubs et handler C |

@@ -47,12 +47,12 @@ Le script ne demande pas les droits root ; utilisez vos privilèges habituels ap
 
 ## Disque de données DiskFS
 
-L’installation BIOS et DiskFS sont deux opérations distinctes. `format confirm` dans le shell initialise une **zone de données dédiée** DiskFS v2 ; il n’installe pas le système et ne doit jamais être utilisé sur le disque de boot ou sur des données à conserver. DiskFS v2 exige au moins 132 secteurs de 512 octets. Les anciennes images v1 restent lisibles mais sont en lecture seule.
+L’installation BIOS et DiskFS sont deux opérations distinctes. `format confirm` dans le shell initialise une **zone de données dédiée** DiskFS v2 journalisée ; il n’installe pas le système et ne doit jamais être utilisé sur le disque de boot ou sur des données à conserver. Les nouvelles images exigent au moins 138 secteurs de 512 octets ; les images v2 sans journal restent lisibles en mode legacy et les images v1 en lecture seule.
 
 ## Limites de validation
 
 - Tests effectués : QEMU avec images RAW jetables, boot CD et boot disque BIOS.
 - L’ISO et la clé USB UEFI sont testés sous OVMF ; voir [le guide UEFI](uefi.md).
 - Non testé automatiquement : tour physique, clé USB physique, Secure Boot, SMP, USB mass storage, cartes SD et plusieurs contrôleurs NVMe simultanés.
-- DiskFS v2 réduit le risque de fichier partiel après coupure, mais ne fournit pas un journal applicatif complet ni une garantie contre toute panne matérielle.
+- DiskFS v2 réduit le risque de fichier partiel après coupure grâce à ses double slots et à son journal de métadonnées, mais ne journalise pas les contenus et ne garantit pas contre toute panne matérielle.
 - Sauvegardez toujours les données avant une installation ou un formatage.
