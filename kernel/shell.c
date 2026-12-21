@@ -63,6 +63,8 @@ static void print_help(void) {
         "  nvme reset confirm  reset active NVMe controller and mount DiskFS\n"
         "  nvme namespaces     list NVMe namespaces\n"
         "  nvme use <nsid>     select namespace and mount DiskFS\n"
+        "  fsck           check DiskFS metadata without writing\n"
+        "  fsck repair confirm  repair DiskFS metadata as root\n"
         "  format confirm erase and format the data disk\n");
 }
 
@@ -555,6 +557,26 @@ static void shell_execute(char *line) {
             use_nvme_namespace(skip_spaces(args + 4));
         } else {
             console_puts("usage: nvme reset confirm | namespaces | use <nsid>\n");
+        }
+    } else if (strcmp(command, "fsck") == 0) {
+        int repair = strcmp(args, "repair confirm") == 0;
+        if (*args != '\0' && !repair) {
+            console_puts("usage: fsck | fsck repair confirm\n");
+        } else if (repair && accounts_current_uid() != 0) {
+            console_puts("fsck: repair requires root\n");
+        } else {
+            int status = diskfs_fsck(repair);
+            if (status == DISKFS_FSCK_OK) {
+                console_puts("fsck: DiskFS OK\n");
+            } else if (status == DISKFS_FSCK_ERRORS) {
+                console_puts("fsck: errors found; use 'fsck repair confirm'\n");
+            } else if (status == DISKFS_FSCK_REPAIRED) {
+                console_puts("fsck: metadata repaired; reboot to verify\n");
+            } else if (repair) {
+                console_puts("fsck: repair requires a valid writable DiskFS v2\n");
+            } else {
+                console_puts("fsck: no readable DiskFS metadata\n");
+            }
         }
     } else if (strcmp(command, "format") == 0) {
         if (strcmp(args, "confirm") != 0) {

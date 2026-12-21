@@ -68,6 +68,12 @@ _Static_assert(sizeof(struct diskfs_directory) == BLOCK_SECTOR_SIZE,
 _Static_assert(sizeof(struct diskfs_journal_header) == BLOCK_SECTOR_SIZE,
                "diskfs journal header must fit in one sector");
 
+struct diskfs_fsck_copy {
+    int status;
+    struct diskfs_superblock sb;
+    struct diskfs_directory dir;
+};
+
 static struct diskfs_superblock superblock;
 static struct diskfs_directory directory;
 static struct diskfs_superblock backup_superblock;
@@ -76,6 +82,10 @@ static struct diskfs_journal_header journal_headers[DISKFS_JOURNAL_SLOTS];
 static struct diskfs_superblock journal_superblocks[DISKFS_JOURNAL_SLOTS];
 static struct diskfs_directory journal_directories[DISKFS_JOURNAL_SLOTS];
 static int journal_valid[DISKFS_JOURNAL_SLOTS];
+static struct diskfs_fsck_copy fsck_copies[2 + DISKFS_JOURNAL_SLOTS];
+static struct diskfs_journal_header fsck_journal_headers[DISKFS_JOURNAL_SLOTS];
+static struct diskfs_superblock fsck_best_superblock;
+static struct diskfs_directory fsck_best_directory;
 static uint8_t sector_buffer[BLOCK_SECTOR_SIZE];
 static int block_ready;
 static int backup_ready;
@@ -611,6 +621,119 @@ int diskfs_delete_file(const char *path) {
         return -1;
     }
     return 0;
+}
+
+static int fsck_state_different(const struct diskfs_fsck_copy *left,
+                                const struct diskfs_fsck_copy *right) {
+    return metadata_crc32(&left->sb, sizeof(left->sb)) !=
+           metadata_crc32(&right->sb, sizeof(right->sb)) ||
+           metadata_crc32(&left->dir, sizeof(left->dir)) !=
+           metadata_crc32(&right->dir, sizeof(right->dir));
+}
+
+int diskfs_fsck(int repair) {
+    if (!block_ready) {
+        return DISKFS_FSCK_ERROR;
+    }
+    uint32_t sector_total = block_sector_count();
+    if (sector_total < DISKFS_MIN_SECTORS) {
+        return DISKFS_FSCK_ERROR;
+    }
+    for (size_t index = 0; index < 2 + DISKFS_JOURNAL_SLOTS; ++index) {
+        fsck_copies[index].status = 0;
+    }
+    fsck_copies[0].status = read_metadata(0, 1, &fsck_copies[0].sb, &fsck_copies[0].dir);
+    if (sector_total >= DISKFS_BACKUP_MIN_SECTORS) {
+        fsck_copies[1].status = read_metadata(DISKFS_BACKUP_SUPERBLOCK_LBA,
+                                              DISKFS_BACKUP_DIRECTORY_LBA,
+                                              &fsck_copies[1].sb, &fsck_copies[1].dir);
+    }
+    if (sector_total >= DISKFS_JOURNAL_MIN_SECTORS) {
+        for (size_t slot = 0; slot < DISKFS_JOURNAL_SLOTS; ++slot) {
+            fsck_copies[2 + slot].status = read_journal_slot(
+                (int)slot, &fsck_journal_headers[slot], &fsck_copies[2 + slot].sb,
+                &fsck_copies[2 + slot].dir);
+        }
+    }
+
+    int valid_count = 0;
+    int metadata_count = 0;
+    int journal_count = 0;
+    int have_best = 0;
+    uint32_t newest_metadata = 0;
+    uint32_t newest_journal = 0;
+    for (size_t index = 0; index < 2 + DISKFS_JOURNAL_SLOTS; ++index) {
+        if (fsck_copies[index].status != 1) {
+            continue;
+        }
+        ++valid_count;
+        uint32_t sequence = fsck_copies[index].sb.sequence;
+        if (index < 2) {
+            ++metadata_count;
+            if (sequence > newest_metadata) {
+                newest_metadata = sequence;
+            }
+        } else {
+            ++journal_count;
+            if (sequence > newest_journal) {
+                newest_journal = sequence;
+            }
+        }
+        if (!have_best || sequence > fsck_best_superblock.sequence ||
+            (sequence == fsck_best_superblock.sequence && index >= 2)) {
+            fsck_best_superblock = fsck_copies[index].sb;
+            fsck_best_directory = fsck_copies[index].dir;
+            have_best = 1;
+        }
+    }
+    if (valid_count == 0 || !have_best) {
+        return DISKFS_FSCK_ERROR;
+    }
+
+    int errors = 0;
+    int primary_v2 = fsck_copies[0].status == 1 &&
+                     fsck_copies[0].sb.version >= DISKFS_VERSION;
+    if (fsck_copies[0].status != 1 || fsck_copies[1].status == -1) {
+        errors = 1;
+    }
+    if (sector_total >= DISKFS_BACKUP_MIN_SECTORS && fsck_copies[1].status == 0 &&
+        (primary_v2 || journal_count > 0)) {
+        errors = 1;
+    }
+    for (size_t index = 2; index < 2 + DISKFS_JOURNAL_SLOTS; ++index) {
+        if (fsck_copies[index].status == -1) {
+            errors = 1;
+        }
+    }
+    if (newest_journal > newest_metadata || metadata_count == 0) {
+        errors = 1;
+    }
+    for (size_t left = 0; left < 2 + DISKFS_JOURNAL_SLOTS; ++left) {
+        if (fsck_copies[left].status != 1) {
+            continue;
+        }
+        for (size_t right = left + 1; right < 2 + DISKFS_JOURNAL_SLOTS; ++right) {
+            if (fsck_copies[right].status == 1 &&
+                fsck_copies[left].sb.sequence == fsck_copies[right].sb.sequence &&
+                fsck_state_different(&fsck_copies[left], &fsck_copies[right])) {
+                errors = 1;
+            }
+        }
+    }
+    if (!errors) {
+        return DISKFS_FSCK_OK;
+    }
+    if (!repair || fsck_best_superblock.version < DISKFS_VERSION ||
+        sector_total < DISKFS_BACKUP_MIN_SECTORS) {
+        return repair ? DISKFS_FSCK_ERROR : DISKFS_FSCK_ERRORS;
+    }
+    if (block_write_sector(DISKFS_BACKUP_DIRECTORY_LBA, &fsck_best_directory) != 0 ||
+        block_write_sector(DISKFS_BACKUP_SUPERBLOCK_LBA, &fsck_best_superblock) != 0 ||
+        block_write_sector(1, &fsck_best_directory) != 0 ||
+        block_write_sector(0, &fsck_best_superblock) != 0) {
+        return DISKFS_FSCK_ERROR;
+    }
+    return DISKFS_FSCK_REPAIRED;
 }
 
 int diskfs_is_active(void) {
