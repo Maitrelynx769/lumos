@@ -16,6 +16,11 @@
 #include "../drivers/pic.h"
 #include "../drivers/timer.h"
 #include "../drivers/keyboard.h"
+#include "../drivers/driver.h"
+#include "../drivers/pci.h"
+#include "../drivers/usb.h"
+#include "../drivers/uhci.h"
+#include "../drivers/usb_hid.h"
 #include "../drivers/serial.h"
 #include "../drivers/vga.h"
 
@@ -123,6 +128,18 @@ void kmain(uint32_t magic, uint32_t information) {
     }
     serial_puts("Accounts: self-test OK\n");
 
+    driver_framework_init();
+    if (pci_init() != 0 || usb_init() != 0 || uhci_init() != 0 || usb_hid_init() != 0) {
+        serial_puts("Drivers: framework initialization failed\n");
+        halt_cpu();
+    }
+    if (driver_rescan() != 0) {
+        serial_puts("Drivers: rescan reported errors\n");
+    }
+    serial_puts("USB HID: bound=");
+    serial_print_decimal(usb_hid_bound_count());
+    serial_putc('\n');
+
     if (ramfs_init() != 0) {
         serial_puts("RAMFS: initialization failed\n");
         halt_cpu();
@@ -170,6 +187,11 @@ void kmain(uint32_t magic, uint32_t information) {
     serial_puts("Process: user task created\n");
 #endif
     keyboard_init();
+    if (usb_hid_self_test() != 0) {
+        serial_puts("USB HID: synthetic self-test failed\n");
+        halt_cpu();
+    }
+    serial_puts("USB HID: synthetic self-test OK\n");
     if (timer_init(100) != 0) {
         serial_puts("Timer: initialization failed\n");
         halt_cpu();

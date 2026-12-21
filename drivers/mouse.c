@@ -179,6 +179,43 @@ void mouse_handle_interrupt(void) {
     feed_byte(value);
 }
 
+void mouse_handle_usb_report(const uint8_t *report, size_t length) {
+    if (report == 0 || length < 3) {
+        return;
+    }
+    cursor_x += signed_byte(report[1]);
+    cursor_y += signed_byte(report[2]);
+    clamp_cursor();
+    buttons = report[0] & 0x07;
+    changed = 1;
+}
+
+int mouse_usb_self_test(void) {
+    uint8_t move[3] = {0, 0xFE, 0x02};
+    uint8_t click[3] = {1, 0x01, 0x02};
+    uint8_t release[3] = {0, 0, 0};
+
+    screen_width = 100;
+    screen_height = 100;
+    cursor_x = 50;
+    cursor_y = 50;
+    buttons = 0;
+    changed = 0;
+    mouse_handle_usb_report(move, sizeof(move));
+    if (cursor_x != 48 || cursor_y != 52 || !changed) {
+        return -1;
+    }
+    mouse_handle_usb_report(click, sizeof(click));
+    if (cursor_x != 49 || cursor_y != 54 || buttons != 1) {
+        return -1;
+    }
+    mouse_handle_usb_report(release, sizeof(release));
+    if (buttons != 0) {
+        return -1;
+    }
+    return 0;
+}
+
 void mouse_get_state(struct mouse_state *state) {
     if (state == 0) {
         return;

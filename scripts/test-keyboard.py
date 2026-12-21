@@ -111,16 +111,24 @@ def main():
         except FileNotFoundError:
             pass
     qemu = os.environ.get("QEMU", "qemu-system-x86_64")
+    usb_hid = os.environ.get("LUMOS_USB_HID_TEST") == "1"
+    qemu_args = [
+        qemu,
+        "-cdrom", image,
+        "-m", "128M",
+        "-display", "none",
+        "-serial", "file:" + log,
+        "-monitor", "unix:" + monitor + ",server=on,wait=off",
+        "-no-reboot",
+    ]
+    if usb_hid:
+        qemu_args += [
+            "-usb",
+            "-device", "usb-kbd,bus=usb-bus.0,port=1",
+            "-device", "usb-mouse,bus=usb-bus.0,port=2",
+        ]
     process = subprocess.Popen(
-        [
-            qemu,
-            "-cdrom", image,
-            "-m", "128M",
-            "-display", "none",
-            "-serial", "file:" + log,
-            "-monitor", "unix:" + monitor + ",server=on,wait=off",
-            "-no-reboot",
-        ],
+        qemu_args,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
     )
@@ -141,6 +149,8 @@ def main():
             time.sleep(0.1)
         if connection is None:
             raise RuntimeError("QEMU monitor is unavailable")
+        if usb_hid:
+            wait_for(log, "USB HID: bound=2")
         wait_for(log, "GUI: OK")
         wait_for(log, "lumos> ")
         wait_for(log, "First boot: type 'setup'")

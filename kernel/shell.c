@@ -8,6 +8,7 @@
 #include "scheduler.h"
 #include "setup.h"
 #include "../drivers/keyboard.h"
+#include "../drivers/usb_hid.h"
 #include "../drivers/nvme.h"
 #include "../drivers/timer.h"
 #include "../fs/ramfs.h"
@@ -400,6 +401,7 @@ void shell_run(void) {
     console_puts("Type 'help' for commands.\n");
     console_puts(SHELL_PROMPT);
     for (;;) {
+        usb_hid_poll();
         ui_server_poll();
         int character = keyboard_getchar();
         if (character < 0) {

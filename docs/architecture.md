@@ -149,6 +149,10 @@ L’étape 5 ajoute une base en mémoire avec les comptes de développement `roo
 
 L’API `accounts_check_permission` applique les bits owner/group/other `rwx`, les groupes supplémentaires et le contournement root. Les auto-tests couvrent SHA-256, l’authentification, les groupes multiples et ces permissions. Les comptes et mots de passe sont uniquement destinés au développement ; le hachage salé rapide n’est pas un stockage de mots de passe de production. Les comptes ne sont pas persistants et l’authentification réseau/PAM n’est pas implémentée. L’application de ces permissions à RAMFS et DiskFS reste prévue à l’étape 13.
 
+## Framework de drivers et USB HID
+
+Le registre commun `driver_register_device`/`driver_register_driver` associe les périphériques PCI et USB à leurs drivers. Le driver UHCI énumère les deux ports racine et fournit les transferts de contrôle et interrupt IN ; la couche HID connecte les claviers et souris boot aux chemins clavier/souris existants. Le détail, le test `make test-usb-hid` et les limites sont dans [le guide du framework](driver-framework.md).
+
 ## Frontières futures
 
 Le parser Multiboot2 ne dépend pas du driver graphique. Il produit une `struct framebuffer_info`, ce qui permet de changer de bootloader sans réécrire les primitives de dessin. Les allocateurs, le RAMFS, DiskFS, le shell et le bureau sont isolés dans leurs propres modules pour permettre ensuite un allocateur virtuel par processus, les ports AHCI supplémentaires, les BAR hauts, les autres formats NVMe, USB/SD, Secure Boot, l’installateur UEFI interne et une composition graphique plus avancée.

@@ -37,6 +37,11 @@ C_SOURCES := \
 	drivers/timer.c \
 	drivers/keyboard.c \
 	drivers/mouse.c \
+	drivers/driver.c \
+	drivers/pci.c \
+	drivers/usb.c \
+	drivers/uhci.c \
+	drivers/usb_hid.c \
 	drivers/framebuffer.c \
 	ui/terminal.c \
 	ui/server.c
@@ -56,7 +61,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb test-high-memory clean
+.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-usb-hid test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb test-high-memory clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -176,12 +181,15 @@ run-uefi: $(BUILD_DIR)/lumos-uefi.iso
 	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }
 	$(QEMU) $(UEFI_QEMU_ARGS) -cdrom $(BUILD_DIR)/lumos-uefi.iso -m 128M -serial stdio -no-reboot
 
-test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb
+test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-usb-hid test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'GUI: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
 
 test-keyboard: $(BUILD_DIR)/lumos.iso
 	QEMU='$(QEMU)' python3 scripts/test-keyboard.py $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-keyboard.log
+
+test-usb-hid: $(BUILD_DIR)/lumos.iso
+	QEMU='$(QEMU)' LUMOS_USB_HID_TEST=1 python3 scripts/test-keyboard.py $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-usb-hid.log
 
 test-exceptions: $(BUILD_DIR)/lumos-exception.iso
 	QEMU='$(QEMU)' ./scripts/test-exception.sh $(BUILD_DIR)/lumos-exception.iso $(BUILD_DIR)/test-exception.log

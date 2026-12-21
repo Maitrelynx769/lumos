@@ -1,6 +1,7 @@
 #include "setup.h"
 #include "console.h"
 #include "../drivers/keyboard.h"
+#include "../drivers/usb_hid.h"
 #include "../fs/diskfs.h"
 #include "../fs/ramfs.h"
 #include "../ui/server.h"
@@ -21,6 +22,7 @@ static void print_menu(void) {
 static int read_choice(void) {
     int digit = 0;
     for (;;) {
+        usb_hid_poll();
         ui_server_poll();
         int character = keyboard_getchar();
         if (character < 0) {
