@@ -2,9 +2,9 @@
 
 ## Statut
 
-Lumos peut booter en **UEFI x86_64** via GRUB Multiboot2 et le framebuffer GOP. L’ISO UEFI et l’image USB UEFI sont testés sous **QEMU avec OVMF**, avec le GUI, le shell et la sortie série.
+Lumos peut booter en **UEFI x86_64** via GRUB Multiboot2 et le framebuffer GOP. L’ISO UEFI et l’image USB UEFI sont testés sous **QEMU avec OVMF**, avec le GUI, le shell et la sortie série. Un test Secure Boot QEMU avec clé éphémère est également disponible.
 
-**La tour physique n’a pas été validée.** Secure Boot, l’installation UEFI sur le disque interne et les pilotes propres au matériel restent des étapes séparées. Le guide actuel permet un test live, pas une installation UEFI complète sur la tour.
+**La tour physique n’a pas été validée.** L’image USB normale reste non signée ; la signature de production, l’enrollment d’une clé sur une tour et l’installation UEFI sur le disque interne restent des étapes séparées. Le guide actuel permet un test live, pas une installation UEFI complète sur la tour.
 
 ## Dépendances
 
@@ -12,7 +12,7 @@ Sur Debian/Ubuntu :
 
 ```sh
 sudo apt install build-essential grub-pc-bin grub-common grub-efi-amd64-bin \
-  xorriso mtools qemu-system-x86 ovmf python3
+  xorriso mtools qemu-system-x86 ovmf openssl sbsigntool python3-virt-firmware python3
 ```
 
 OVMF est nécessaire uniquement pour tester UEFI dans QEMU. Le chemin BIOS existant ne l’utilise pas.
@@ -59,6 +59,24 @@ Si ta distribution fournit `OVMF_CODE_4M.fd` et `OVMF_VARS_4M.fd` séparés, le 
 
 Les tests vérifient le boot Multiboot2, le framebuffer `1024x768x32`, le GUI, le scheduler, le RAMFS et le prompt du shell. Aucun disque physique n’est accédé.
 
+## Test Secure Boot QEMU
+
+```sh
+make test-secure-boot
+```
+
+Ce target utilise `scripts/test-secure-boot.py` et les fichiers OVMF Secure Boot. Il :
+
+1. génère une clé RSA et un certificat dans un dossier temporaire, puis supprime la clé privée à la fin ;
+2. signe une **copie** de `build/lumos-uefi-usb.img` avec `sbsign` ; l’image source n’est pas modifiée ;
+3. enroll la clé publique dans PK, KEK et db d’une copie jetable des variables OVMF, puis active `SecureBootEnable` ;
+4. boote QEMU en machine `q35` avec `OVMF_CODE_4M.secboot.fd` et vérifie que l’image signée atteint `GUI: OK` et `lumos> ` ;
+5. vérifie que l’image originale non signée est refusée avec `Access Denied` et `No bootable option or device was found`.
+
+Les disques QEMU utilisent `snapshot=on` : aucune image source ni aucun périphérique physique n’est écrit. Les variables OVMF sont des copies jetables. Les chemins peuvent être remplacés avec `SECURE_BOOT_CODE` et `SECURE_BOOT_VARS` dans le Makefile.
+
+Le noyau reste un ELF Multiboot2 embarqué dans le GRUB standalone. La signature couvre donc le binaire `BOOTX64.EFI` complet, noyau et configuration compris, mais **ne fournit pas une signature indépendante du noyau**. La clé est uniquement destinée aux tests QEMU ; elle n’est ni commitée ni destinée à une tour de production.
+
 ## Utiliser l’image USB sur une tour UEFI
 
 **Attention :** l’écriture de l’image efface la clé USB sélectionnée. Vérifie sa capacité et son identité. Ne sélectionne jamais le disque interne de la tour.
@@ -66,7 +84,7 @@ Les tests vérifient le boot Multiboot2, le framebuffer `1024x768x32`, le GUI, l
 1. Utilise `build/lumos-uefi-usb.img`, pas `build/lumos-usb.img` qui est destiné au BIOS.
 2. Avec Rufus ou balenaEtcher, choisis la clé amovible et, si proposé, le mode **image DD**.
 3. Dans l’UEFI de la tour, choisis la clé comme périphérique de boot UEFI.
-4. Secure Boot n’est pas pris en charge par le binaire non signé fourni ici ; ne le modifie pas sans sauvegarde et sans comprendre les conséquences.
+4. L’image USB normale est non signée : avec Secure Boot activé sur la tour, elle sera refusée. N’utilise pas l’image de test signée avec la clé éphémère sur une tour ; une signature de production et l’enrollment de la clé correspondante sont nécessaires.
 5. Au boot, vérifie `Framebuffer: 1024x768x32`, `GUI: OK` et le prompt `lumos>`.
 
 Le clavier PS/2 est recommandé. Le clavier USB, le réseau UEFI et l’installation sur le disque interne ne sont pas implémentés.
@@ -97,7 +115,7 @@ Le test live ne doit pas utiliser `format confirm`, `write` ou `rm` sur le disqu
 ## Limites
 
 - Testé sous OVMF, pas sur le matériel physique de l’utilisateur.
-- Secure Boot non pris en charge.
+- Secure Boot de test QEMU est validé avec une clé éphémère et GRUB standalone signé ; la signature de production, l’enrollment sur tour et la validation physique ne sont pas validés.
 - Pas d’installateur UEFI sur le disque interne ni d’entrée NVRAM automatisée.
 - Framebuffer GOP en 1024x768x32 ; pas de commutation dynamique de résolution.
 - Clavier PS/2 et sortie série COM1 ; pas de clavier USB.

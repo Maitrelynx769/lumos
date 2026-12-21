@@ -88,4 +88,4 @@ Les captures QEMU ont également été inspectées pour le rendu initial, la fer
 - Curseur logiciel dessiné dans le framebuffer, pas curseur matériel.
 - Horloge basée sur l’uptime PIT, pas sur une RTC.
 - Résolution minimale acceptée : 800×600 ; la configuration demandée est 1024×768.
-- Pas de Secure Boot, de SMP ou de protection mémoire entre les applications. Le boot UEFI GOP est documenté dans [le guide UEFI](uefi.md).
+- Pas de Secure Boot de production, de SMP ou de protection mémoire entre les applications à cette étape. Le boot UEFI GOP et le test Secure Boot QEMU sont documentés dans [le guide UEFI](uefi.md).

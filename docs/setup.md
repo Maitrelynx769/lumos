@@ -30,4 +30,4 @@ Le menu n’écrit jamais sur un disque. L’installation est effectuée par les
 
 Utilise une image jetable pour les tests. Pour un périphérique physique, fais une sauvegarde, identifie le disque avec `lsblk`, démonte ses partitions et utilise la confirmation destructive explicite du script. Ne sélectionne jamais le disque interne de la tour pour un test live.
 
-L’installation UEFI sur le disque interne, Secure Boot et la validation sur tour physique ne sont pas implémentés ou validés. Voir [le guide UEFI](uefi.md).
+L’installation UEFI sur le disque interne, Secure Boot de production et la validation sur tour physique ne sont pas implémentés ou validés. Le test Secure Boot QEMU avec clé éphémère est documenté dans [le guide UEFI](uefi.md).

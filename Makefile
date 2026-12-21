@@ -4,6 +4,8 @@ QEMU ?= qemu-system-x86_64
 OVMF ?= $(firstword $(wildcard /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd))
 OVMF_CODE ?= $(firstword $(wildcard /usr/share/ovmf/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE_4M.fd))
 OVMF_VARS ?= $(firstword $(wildcard /usr/share/ovmf/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd))
+SECURE_BOOT_CODE ?= $(firstword $(wildcard /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/ovmf/OVMF_CODE_4M.secboot.fd))
+SECURE_BOOT_VARS ?= $(firstword $(wildcard /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/ovmf/OVMF_VARS_4M.fd))
 UEFI_FIRMWARE = $(if $(OVMF),$(OVMF),$(OVMF_CODE))
 UEFI_FIRMWARE_VARS = $(if $(OVMF),,$(OVMF_VARS))
 UEFI_QEMU_ARGS = $(if $(OVMF),-bios $(OVMF),-drive if=pflash,format=raw,unit=0,file=$(OVMF_CODE),readonly=on -drive if=pflash,format=raw,unit=1,file=$(OVMF_VARS))
@@ -61,7 +63,7 @@ BASE_CFLAGS := -std=c11 -O2 -g -ffreestanding -fno-builtin -fno-stack-protector 
 	-Wall -Wextra -Werror
 KERNEL_CFLAGS = $(BASE_CFLAGS) $(CFLAGS) -I.
 
-.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-usb-hid test-usb-hub test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-journal test-fsck test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb test-high-memory clean
+.PHONY: all kernel text-kernel iso uefi uefi-usb usb install-image install-uefi-media run run-headless run-text run-uefi test test-keyboard test-usb-hid test-usb-hub test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-journal test-fsck test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-secure-boot test-install-uefi-media test-install test-usb test-high-memory clean
 
 all: $(BUILD_DIR)/lumos.iso
 
@@ -181,7 +183,7 @@ run-uefi: $(BUILD_DIR)/lumos-uefi.iso
 	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }
 	$(QEMU) $(UEFI_QEMU_ARGS) -cdrom $(BUILD_DIR)/lumos-uefi.iso -m 128M -serial stdio -no-reboot
 
-test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-usb-hid test-usb-hub test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-journal test-fsck test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-install-uefi-media test-install test-usb
+test: $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/lumos-text.iso test-keyboard test-usb-hid test-usb-hub test-exceptions test-process test-process-recovery test-accounts test-persistence test-ahci test-nvme test-nvme-4k test-recovery test-nvme-recovery test-nvme-4k-recovery test-atomic test-journal test-fsck test-nvme-namespaces test-nvme-4k-namespaces test-uefi test-uefi-usb test-secure-boot test-install-uefi-media test-install test-usb
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos.iso $(BUILD_DIR)/test-graphical.log 'GUI: OK'
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-text.iso $(BUILD_DIR)/test-text.log 'VGA text mode: OK'
 
@@ -255,6 +257,10 @@ test-uefi: $(BUILD_DIR)/lumos-uefi.iso
 test-uefi-usb: $(BUILD_DIR)/lumos-uefi-usb.img
 	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }
 	QEMU='$(QEMU)' ./scripts/test-qemu.sh $(BUILD_DIR)/lumos-uefi-usb.img $(BUILD_DIR)/test-uefi-usb.log 'GUI: OK' disk 128M "$(UEFI_FIRMWARE)" "$(UEFI_FIRMWARE_VARS)"
+
+test-secure-boot: $(BUILD_DIR)/lumos-uefi-usb.img
+	@test -n "$(SECURE_BOOT_CODE)" && test -n "$(SECURE_BOOT_VARS)" || { echo "OVMF Secure Boot files not found" >&2; exit 1; }
+	QEMU='$(QEMU)' python3 scripts/test-secure-boot.py $(BUILD_DIR)/lumos-uefi-usb.img $(BUILD_DIR)/test-secure-boot "$(SECURE_BOOT_CODE)" "$(SECURE_BOOT_VARS)"
 
 test-install-uefi-media: $(BUILD_DIR)/lumos-uefi-installed.img
 	@test -n "$(UEFI_FIRMWARE)" || { echo "OVMF firmware not found; set OVMF=/path/to/OVMF.fd" >&2; exit 1; }

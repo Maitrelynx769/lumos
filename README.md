@@ -8,7 +8,7 @@ Lumos est un petit système d’exploitation hobby pour PC x86_64, conçu pour �
 - **GRUB Multiboot2** : le header demande explicitement un mode graphique ou le support EGA texte. Les chemins BIOS VBE et UEFI GOP sont testés ; Multiboot2 donne un contrôle direct du mode demandé.
 - **Pagination 4 niveaux** : l’étape 1 installe une table identité sur les 4 premiers GiB avec des pages de 2 MiB. L’étape 2 ajoute un allocateur physique, des mappings 4 Kio et des auto-tests.
 
-Le socle QEMU est stable pour les fonctionnalités documentées, y compris SATA/AHCI, NVMe et le boot UEFI sous OVMF. L’installateur BIOS est testé sur images disque. **La tour physique n’a pas été validée :** Secure Boot, les pilotes propres à votre matériel et le choix du disque restent à vérifier avant une installation bare-metal.
+Le socle QEMU est stable pour les fonctionnalités documentées, y compris SATA/AHCI, NVMe et le boot UEFI sous OVMF. L’installateur BIOS est testé sur images disque. **La tour physique n’a pas été validée :** Secure Boot de production, les pilotes propres à votre matériel et le choix du disque restent à vérifier avant une installation bare-metal.
 
 ## Fonctionnalités
 
@@ -103,8 +103,8 @@ Le socle QEMU est stable pour les fonctionnalités documentées, y compris SATA/
 - ISO UEFI avec GRUB Multiboot2 et framebuffer GOP `1024x768x32`.
 - Image USB UEFI avec partition FAT32 EFI et `/EFI/BOOT/BOOTX64.EFI` autonome.
 - Image UEFI installée sur une image RAW jetable avec `make install-uefi-media`.
-- Commandes `make uefi`, `make uefi-usb`, `make install-uefi-media`, `make run-uefi`, `make test-uefi`, `make test-uefi-usb` et `make test-install-uefi-media`.
-- Tests validés sous QEMU/OVMF ; Secure Boot et l’installation UEFI sur le disque interne restent à faire.
+- Commandes `make uefi`, `make uefi-usb`, `make install-uefi-media`, `make run-uefi`, `make test-uefi`, `make test-uefi-usb`, `make test-secure-boot` et `make test-install-uefi-media`.
+- Tests validés sous QEMU/OVMF ; `make test-secure-boot` signe une copie avec une clé éphémère et vérifie aussi le refus de l’image non signée. L’image USB normale reste non signée ; Secure Boot de production et l’installation UEFI interne restent à faire.
 - Voir [le guide UEFI](docs/uefi.md) pour la procédure live sur ta tour.
 
 ## Arborescence
@@ -125,7 +125,7 @@ Makefile      compilation, ISO, exécution et tests
 Sur Debian/Ubuntu :
 
 ```sh
-sudo apt install build-essential grub-pc-bin grub-common grub-efi-amd64-bin xorriso mtools qemu-system-x86 ovmf python3
+sudo apt install build-essential grub-pc-bin grub-common grub-efi-amd64-bin xorriso mtools qemu-system-x86 ovmf openssl sbsigntool python3-virt-firmware python3
 make
 make run
 ```
@@ -175,6 +175,7 @@ make uefi-usb
 make install-uefi-media
 make test-uefi
 make test-uefi-usb
+make test-secure-boot
 make test-install-uefi-media
 ```
 
@@ -207,6 +208,7 @@ make test-journal
 make test-fsck
 make test-uefi
 make test-uefi-usb
+make test-secure-boot
 make test-install-uefi-media
 make test-install
 make test-usb
@@ -214,7 +216,7 @@ make test-high-memory
 make clean
 ```
 
-`make test` démarre les ISO BIOS et UEFI, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-keyboard` couvre en plus le configurateur `setup`, la bascule QWERTY/AZERTY, le mode serial only et la sauvegarde `setup.conf`. `make test-usb-hid` répète le scénario avec un clavier et une souris USB HID sur les ports racine UHCI, y compris les rapports USB réels de QEMU. `make test-usb-hub` valide la même chaîne à travers le hub USB automatique créé par QEMU. `make test-exceptions` utilise un noyau de test séparé pour provoquer une page fault et vérifier le rapport `KERNEL EXCEPTION` avec le vecteur, le code d’erreur, `CR2` et `RIP`. `make test-process` vérifie deux espaces d’adressage distincts puis observe une tâche en ring 3 avec un `CR3` privé via le moniteur QEMU. `make test-process-recovery` provoque quatre fautes utilisateur, vérifie trois redémarrages puis l’arrêt par watchdog, lit le core dump avec `coredump` et contrôle qu’`echo` répond encore. `make test-accounts` vérifie le login interactif sans affichage du mot de passe, les groupes multiples, `whoami`, `logout`, les permissions owner/group/other et leur application à RAMFS avec `write`, `rm`, `cat`, `chmod` et `ls -l` pour root, alice et guest. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-nvme-namespaces` et `make test-nvme-4k-namespaces` vérifient ensuite deux namespaces avec des données indépendantes. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS en restaurant aussi les anciens journals. `make test-journal` vérifie le replay d’une transaction commise sur ATA, AHCI, NVMe et NVMe 4 Kio, même après perte des copies principales. `make test-fsck` vérifie le contrôle en lecture seule, les confirmations, le refus pour `guest`, la réparation root et le contrôle OK après redémarrage sur les quatre backends. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-uefi` et `make test-uefi-usb` vérifient l’ISO et la clé USB UEFI sous OVMF ; `make test-install-uefi-media` vérifie aussi l’image UEFI copiée sur une image RAW jetable. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
+`make test` démarre les ISO BIOS et UEFI, vérifie les auto-tests mémoire/paging/heap/RAMFS, le scheduler, le framebuffer, le mode VGA, le shell et l’initialisation graphique. Le test QEMU valide les commandes `echo`, `ls`, `cat /hello.txt`, `ps`, `meminfo`, `help` et `clear`, puis contrôle par capture PPM le déplacement d’une fenêtre avec la souris. `make test-keyboard` couvre en plus le configurateur `setup`, la bascule QWERTY/AZERTY, le mode serial only et la sauvegarde `setup.conf`. `make test-usb-hid` répète le scénario avec un clavier et une souris USB HID sur les ports racine UHCI, y compris les rapports USB réels de QEMU. `make test-usb-hub` valide la même chaîne à travers le hub USB automatique créé par QEMU. `make test-exceptions` utilise un noyau de test séparé pour provoquer une page fault et vérifier le rapport `KERNEL EXCEPTION` avec le vecteur, le code d’erreur, `CR2` et `RIP`. `make test-process` vérifie deux espaces d’adressage distincts puis observe une tâche en ring 3 avec un `CR3` privé via le moniteur QEMU. `make test-process-recovery` provoque quatre fautes utilisateur, vérifie trois redémarrages puis l’arrêt par watchdog, lit le core dump avec `coredump` et contrôle qu’`echo` répond encore. `make test-accounts` vérifie le login interactif sans affichage du mot de passe, les groupes multiples, `whoami`, `logout`, les permissions owner/group/other et leur application à RAMFS avec `write`, `rm`, `cat`, `chmod` et `ls -l` pour root, alice et guest. `make test-persistence` crée une image RAW jetable, formate DiskFS, écrit un fichier, redémarre QEMU et vérifie sa relecture. `make test-ahci` exécute le même scénario avec un contrôleur `ich9-ahci` et un disque SATA virtuel. `make test-nvme` le répète avec un namespace NVMe QEMU de 512 octets, et `make test-nvme-4k` avec un namespace natif de 4 Kio émulé en secteurs de 512 octets ; ces deux scénarios envoient `nvme reset confirm` après chaque boot. `make test-nvme-namespaces` et `make test-nvme-4k-namespaces` vérifient ensuite deux namespaces avec des données indépendantes. `make test-recovery` corrompt le superblock principal et vérifie la récupération depuis la copie de secours, avec des variants `make test-nvme-recovery` et `make test-nvme-4k-recovery`. `make test-atomic` simule une coupure avant commit et vérifie le retour à l’ancien slot DiskFS en restaurant aussi les anciens journals. `make test-journal` vérifie le replay d’une transaction commise sur ATA, AHCI, NVMe et NVMe 4 Kio, même après perte des copies principales. `make test-fsck` vérifie le contrôle en lecture seule, les confirmations, le refus pour `guest`, la réparation root et le contrôle OK après redémarrage sur les quatre backends. `make test-install` et `make test-usb` vérifient que les images installable et USB hybrides démarrent comme disque BIOS dans QEMU. `make test-uefi` et `make test-uefi-usb` vérifient l’ISO et la clé USB UEFI sous OVMF ; `make test-secure-boot` signe une copie avec une clé temporaire, active Secure Boot dans OVMF q35 et vérifie l’acceptation de l’image signée ainsi que le refus `Access Denied` de l’original non signé ; `make test-install-uefi-media` vérifie aussi l’image UEFI copiée sur une image RAW jetable. `make test-high-memory` est un test optionnel avec 4,5 Gio de RAM ; il vérifie `Paging: high memory access=1` et nécessite une machine hôte capable d’allouer cette quantité à QEMU.
 
 Sorties principales attendues dans la série :
 
@@ -254,14 +256,14 @@ VGA text mode: OK
 | 6 | BIOS Legacy/CSM, PCI, SATA/AHCI et installateur d’image | Implémenté et testé dans QEMU ; validation sur tour physique restant à faire |
 | 7 | RAM au-delà de 4 Go jusqu’à 64 Go avec mapping haute | Implémenté et testé dans QEMU avec 4,5 Gio ; au-delà de 64 Go non supporté |
 | 8 | Backend NVMe 512/4 Kio avec files, DMA, FUA et plusieurs namespaces | Implémenté et testé dans QEMU avec deux namespaces ; USB/SD, autres formats et test physique restant à faire |
-| 9 | ISO et image USB UEFI x86_64 avec GRUB et GOP | Testé sous QEMU/OVMF ; Secure Boot, installation UEFI interne et test physique restant à faire |
+| 9 | ISO et image USB UEFI x86_64 avec GRUB et GOP | Testé sous QEMU/OVMF, y compris Secure Boot de test avec clé éphémère ; signature de production, installation UEFI interne et test physique restant à faire |
 | 10 | Configurateur de premier boot QWERTY/AZERTY et affichage | Implémenté et testé dans QEMU ; persistance disque du clavier à valider sur matériel réel |
 | 11 | Framework bus/appareils/drivers, PCI et USB HID UHCI | Implémenté et testé dans QEMU sur ports racine et hubs synchrones ; hotplug, xHCI et matériel réel restant à faire |
 | 12 | Permissions owner/group/mode des fichiers et dossiers RAMFS | Implémenté et testé avec root/alice/guest ; arborescence volatile, métadonnées DiskFS v3 et liens restant à faire |
 
 ## Limites volontaires des étapes 2 à 8
 
-- BIOS et UEFI x86_64 sont testés sous QEMU ; Secure Boot, le SMP et l’installateur UEFI sur disque interne ne sont pas pris en charge. L’utilisation sur une tour physique reste à valider.
+- BIOS et UEFI x86_64 sont testés sous QEMU ; le Secure Boot de test avec clé éphémère est couvert, mais la signature de production, le SMP et l’installateur UEFI sur disque interne ne sont pas pris en charge. L’utilisation sur une tour physique reste à valider.
 - L’allocateur physique et les mappings de la RAM sont limités à 64 GiB ; les adresses au-delà et les MMIO hauts ne sont pas couverts.
 - Les grandes pages de 2 MiB existantes ne sont pas encore divisées en pages 4 Kio ; le mapping 4 Kio est testé sur une adresse libre.
 - Le timer utilise le PIT et le PIC, pas l’APIC. Le clavier gère le scancode set 1, QWERTY/AZERTY, Shift et F1–F4, pas encore tous les modificateurs ou le pavé numérique. Le choix d’affichage de `setup` reste limité à la session et n’est pas sauvegardé.

@@ -26,6 +26,9 @@ jobs:
             mtools \
             qemu-system-x86 \
             ovmf \
+            openssl \
+            sbsigntool \
+            python3-virt-firmware \
             python3
       - name: Build and test
         run: make test

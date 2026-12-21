@@ -53,6 +53,6 @@ L’installation BIOS et DiskFS sont deux opérations distinctes. `format confir
 
 - Tests effectués : QEMU avec images RAW jetables, boot CD et boot disque BIOS.
 - L’ISO et la clé USB UEFI sont testés sous OVMF ; voir [le guide UEFI](uefi.md).
-- Non testé automatiquement : tour physique, clé USB physique, Secure Boot, SMP, USB mass storage, cartes SD et plusieurs contrôleurs NVMe simultanés.
+- Non testé automatiquement : tour physique, clé USB physique, Secure Boot de production sur tour, SMP, USB mass storage, cartes SD et plusieurs contrôleurs NVMe simultanés. Le Secure Boot de test QEMU est couvert séparément.
 - DiskFS v2 réduit le risque de fichier partiel après coupure grâce à ses double slots et à son journal de métadonnées, mais ne journalise pas les contenus et ne garantit pas contre toute panne matérielle.
 - Sauvegardez toujours les données avant une installation ou un formatage.
