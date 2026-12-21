@@ -52,7 +52,8 @@ static void print_help(void) {
         "  meminfo        show memory information\n"
         "  setup          configure display, keyboard and disk installation help\n"
         "  cat <file>     print a RAMFS file\n"
-        "  ls             list RAMFS files\n"
+        "  ls [-l]        list RAMFS files, with metadata\n"
+        "  chmod <file> <mode>  change mode (octal, root or owner)\n"
         "  write <file> <text>  write a file (2048 bytes max)\n"
         "  rm <file>      remove a file\n"
         "  nvme reset confirm  reset active NVMe controller and mount DiskFS\n"
@@ -148,7 +149,17 @@ static void print_meminfo(void) {
     console_putc('\n');
 }
 
-static void list_files(void) {
+static void print_mode(uint16_t mode) {
+    char text[5];
+    text[4] = '\0';
+    for (int index = 3; index >= 0; --index) {
+        text[index] = (char)('0' + (mode & 7));
+        mode >>= 3;
+    }
+    console_puts(text);
+}
+
+static void list_files(int detailed) {
     size_t count = ramfs_file_count();
     if (count == 0) {
         console_puts("(empty)\n");
@@ -159,17 +170,33 @@ static void list_files(void) {
         if (ramfs_get_file(index, &info) != 0) {
             continue;
         }
+        if (detailed) {
+            print_mode(info.mode);
+            console_putc(' ');
+            console_print_decimal(info.owner_uid);
+            console_putc(' ');
+            console_print_decimal(info.owner_gid);
+            console_putc(' ');
+        }
         console_puts(info.name);
-        console_putc(' ');
-        console_print_decimal(info.size);
-        console_puts(" bytes\n");
+        if (!detailed) {
+            console_putc(' ');
+            console_print_decimal(info.size);
+            console_puts(" bytes");
+        }
+        console_putc('\n');
     }
 }
 
 static void print_file(const char *path) {
     struct ramfs_file_info info;
-    if (ramfs_read_file(path, &info) != 0) {
-        console_puts("cat: file not found\n");
+    int status = ramfs_read_file(path, &info);
+    if (status != 0) {
+        if (status == RAMFS_PERMISSION_DENIED) {
+            console_puts("cat: permission denied\n");
+        } else {
+            console_puts("cat: file not found\n");
+        }
         return;
     }
     console_write(info.data, info.size);
@@ -195,7 +222,12 @@ static void write_file_command(char *args) {
     text = skip_spaces(text);
     size_t size = strlen(text);
     int read_only = diskfs_is_active() && diskfs_is_read_only();
-    if (ramfs_write_file(args, text, size) != 0) {
+    int status = ramfs_write_file(args, text, size);
+    if (status == RAMFS_PERMISSION_DENIED) {
+        console_puts("write: permission denied\n");
+        return;
+    }
+    if (status != 0) {
         console_puts("write: invalid name or RAMFS error\n");
         return;
     }
@@ -220,7 +252,12 @@ static void remove_file_command(const char *path) {
         return;
     }
     int read_only = diskfs_is_active() && diskfs_is_read_only();
-    if (ramfs_remove_file(path) != 0) {
+    int status = ramfs_remove_file(path);
+    if (status == RAMFS_PERMISSION_DENIED) {
+        console_puts("rm: permission denied\n");
+        return;
+    }
+    if (status != 0) {
         console_puts("rm: file not found\n");
         return;
     }
@@ -294,6 +331,44 @@ static void use_nvme_namespace(const char *args) {
     }
 }
 
+static int parse_octal_mode(const char *text, uint16_t *mode) {
+    if (text == 0 || *text == '\0' || mode == 0) {
+        return -1;
+    }
+    uint32_t value = 0;
+    while (*text != '\0') {
+        if (*text < '0' || *text > '7') {
+            return -1;
+        }
+        value = value * 8 + (uint32_t)(*text - '0');
+        if (value > 0777) {
+            return -1;
+        }
+        ++text;
+    }
+    *mode = (uint16_t)value;
+    return 0;
+}
+
+static void change_mode_command(char *args) {
+    char *mode_text = args;
+    while (*mode_text != '\0' && *mode_text != ' ' && *mode_text != '\t') {
+        ++mode_text;
+    }
+    if (*mode_text == '\0') {
+        console_puts("usage: chmod <file> <mode>\n");
+        return;
+    }
+    *mode_text++ = '\0';
+    mode_text = skip_spaces(mode_text);
+    uint16_t mode;
+    if (parse_octal_mode(mode_text, &mode) != 0 || ramfs_set_mode(args, mode) != 0) {
+        console_puts("chmod: permission denied or invalid file/mode\n");
+        return;
+    }
+    console_puts("Permissions changed\n");
+}
+
 static void shell_execute(char *line) {
     char *command = skip_spaces(line);
     trim_trailing(command);
@@ -340,6 +415,8 @@ static void shell_execute(char *line) {
         print_groups();
     } else if (strcmp(command, "meminfo") == 0) {
         print_meminfo();
+    } else if (strcmp(command, "chmod") == 0) {
+        change_mode_command(args);
     } else if (strcmp(command, "cat") == 0) {
         if (*args == '\0') {
             console_puts("usage: cat <file>\n");
@@ -347,10 +424,12 @@ static void shell_execute(char *line) {
             print_file(args);
         }
     } else if (strcmp(command, "ls") == 0) {
-        if (*args != '\0' && strcmp(args, "/") != 0) {
-            console_puts("ls: only the root directory is supported\n");
+        if (strcmp(args, "-l") == 0) {
+            list_files(1);
+        } else if (*args == '\0' || strcmp(args, "/") == 0) {
+            list_files(0);
         } else {
-            list_files();
+            console_puts("ls: only the root directory is supported\n");
         }
     } else if (strcmp(command, "write") == 0) {
         write_file_command(args);

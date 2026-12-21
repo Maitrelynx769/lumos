@@ -147,7 +147,7 @@ Le shell et les tâches Idle existantes restent en contexte noyau. L’étape 4 
 
 L’étape 5 ajoute une base en mémoire avec les comptes de développement `root`, `alice`, `bob` et `guest`, ainsi que les groupes `root`, `users`, `admins` et `guests`. Alice appartient aux groupes `users` et `admins`. Le shell propose `login`, `logout`, `whoami` et `groups` ; le mot de passe n’est pas echoé pendant la saisie. Les mots de passe sont stockés sous forme d’empreinte SHA-256 salée, sans mot de passe en clair.
 
-L’API `accounts_check_permission` applique les bits owner/group/other `rwx`, les groupes supplémentaires et le contournement root. Les auto-tests couvrent SHA-256, l’authentification, les groupes multiples et ces permissions. Les comptes et mots de passe sont uniquement destinés au développement ; le hachage salé rapide n’est pas un stockage de mots de passe de production. Les comptes ne sont pas persistants et l’authentification réseau/PAM n’est pas implémentée. L’application de ces permissions à RAMFS et DiskFS reste prévue à l’étape 13.
+L’API `accounts_check_permission` applique les bits owner/group/other `rwx`, les groupes supplémentaires et le contournement root. Les auto-tests couvrent SHA-256, l’authentification, les groupes multiples et ces permissions. Les comptes et mots de passe sont uniquement destinés au développement ; le hachage salé rapide n’est pas un stockage de mots de passe de production. Les comptes ne sont pas persistants et l’authentification réseau/PAM n’est pas implémentée. RAMFS applique ces permissions aux fichiers avec owner/group/mode volatils et les commandes `chmod`/`ls -l` ; DiskFS v2 ne persiste pas encore ces métadonnées, qui seront ajoutées dans une version v3.
 
 ## Framework de drivers et USB HID
 

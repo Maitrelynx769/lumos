@@ -270,7 +270,7 @@ static int load_files(void) {
             memcpy(data + offset, sector_buffer, chunk);
             offset += chunk;
         }
-        int result = ramfs_write_file(entry->name, data, entry->size);
+        int result = ramfs_import_file(entry->name, data, entry->size, 0, 0, 0644);
         if (data != 0) {
             kfree(data);
         }

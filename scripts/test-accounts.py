@@ -26,11 +26,21 @@ def wait_for(path, expected, process, timeout=10, start=0):
 
 
 def send_text(connection, text):
-    key_names = {" ": "spc", "/": "slash", ".": "dot", "\n": "ret"}
+    key_names = {" ": "spc", "/": "slash", ".": "dot", "\n": "ret", "-": "minus"}
     for character in text:
         key = key_names.get(character, character)
         connection.sendall(("sendkey " + key + "\n").encode())
         time.sleep(0.08)
+
+
+def login_user(connection, log, process, username):
+    mark = len(read_log(log))
+    send_text(connection, "login\n")
+    wait_for(log, "Username: ", process, start=mark)
+    send_text(connection, username + "\n")
+    wait_for(log, "Password: ", process, start=mark)
+    send_text(connection, username + "\n")
+    wait_for(log, "Login successful", process, start=mark)
 
 
 def main():
@@ -108,7 +118,53 @@ def main():
         wait_for(log, "Logged out", process, start=mark)
         send_text(connection, "whoami\n")
         wait_for(log, "guest (uid=65534", process, start=mark)
-        print("Accounts, groups, login and permissions: OK")
+
+        login_user(connection, log, process, "alice")
+        mark = len(read_log(log))
+        send_text(connection, "write alice.txt alice-data\n")
+        wait_for(log, "written to RAM only", process, start=mark)
+        send_text(connection, "ls -l\n")
+        wait_for(log, "0644 1000 1000 alice.txt", process, start=mark)
+        send_text(connection, "cat alice.txt\n")
+        wait_for(log, "alice-data", process, start=mark)
+        send_text(connection, "chmod hello.txt 600\n")
+        wait_for(log, "chmod: permission denied", process, start=mark)
+
+        mark = len(read_log(log))
+        send_text(connection, "logout\n")
+        wait_for(log, "Logged out", process, start=mark)
+        mark = len(read_log(log))
+        send_text(connection, "cat /hello.txt\n")
+        wait_for(log, "Hello from Lumos!", process, start=mark)
+        mark = len(read_log(log))
+        send_text(connection, "write alice.txt hacked\n")
+        wait_for(log, "write: permission denied", process, start=mark)
+        mark = len(read_log(log))
+        send_text(connection, "rm alice.txt\n")
+        wait_for(log, "rm: permission denied", process, start=mark)
+        mark = len(read_log(log))
+        send_text(connection, "cat alice.txt\n")
+        wait_for(log, "alice-data", process, start=mark)
+
+        login_user(connection, log, process, "alice")
+        mark = len(read_log(log))
+        send_text(connection, "chmod alice.txt 600\n")
+        wait_for(log, "Permissions changed", process, start=mark)
+        mark = len(read_log(log))
+        send_text(connection, "logout\n")
+        wait_for(log, "Logged out", process, start=mark)
+        mark = len(read_log(log))
+        send_text(connection, "cat alice.txt\n")
+        wait_for(log, "cat: permission denied", process, start=mark)
+
+        login_user(connection, log, process, "root")
+        mark = len(read_log(log))
+        send_text(connection, "chmod alice.txt 000\n")
+        wait_for(log, "Permissions changed", process, start=mark)
+        mark = len(read_log(log))
+        send_text(connection, "rm alice.txt\n")
+        wait_for(log, "removed\n", process, start=mark)
+        print("Accounts, groups, login and filesystem permissions: OK")
         return 0
     except Exception as error:
         print("Accounts test failed: " + str(error), file=sys.stderr)

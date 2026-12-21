@@ -150,6 +150,6 @@ Cette commande utilise uniquement le fichier `build/lumos-data.img`. Ne remplace
 
 - ATA PIO primaire master en LBA28 ; AHCI et NVMe sont ajoutés dans les étapes suivantes.
 - 16 fichiers, noms de 11 caractères maximum, fichiers de 2048 octets maximum.
-- Pas de répertoires, permissions ou journal applicatif complet.
+- Pas de répertoires, liens ou journal applicatif complet. Les permissions RAMFS sont limitées aux métadonnées volatiles ; DiskFS v2 ne stocke pas owner/group/mode.
 - DiskFS v2 est une zone de données dédiée ; l’installation du système sur le disque de boot est traitée dans [l’installateur BIOS](install-bios.md).
 - Le matériel réel et l’UEFI restent à valider et à implémenter avant une installation sur tour.

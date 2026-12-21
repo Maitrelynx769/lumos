@@ -59,7 +59,7 @@ console_write(info.data, info.size)
 
 Le remplacement alloue d’abord la nouvelle copie : si l’allocation échoue, l’ancien fichier reste intact. La suppression libère le contenu avec `kfree`. L’auto-test crée un fichier, le lit, le remplace, puis le supprime et vérifie qu’il n’est plus accessible.
 
-Ce RAMFS de l’étape 3 est volontairement simple : pas de sous-répertoires, de permissions ou de journalisation. La persistance ATA testée sous QEMU est ajoutée dans [l’étape 5](step-05-persistence.md).
+Ce RAMFS de l’étape 3 est volontairement simple : pas de sous-répertoires ni de journalisation. Les permissions owner/group/mode des fichiers ont été ajoutées ultérieurement dans RAMFS ; voir [le guide des systèmes de fichiers](../fs/README.md). La persistance ATA testée sous QEMU est ajoutée dans [l’étape 5](step-05-persistence.md).
 
 ## 3. Commandes du shell
 

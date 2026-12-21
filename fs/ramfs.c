@@ -1,15 +1,20 @@
 #include "ramfs.h"
+#include "../kernel/accounts.h"
 #include "../kernel/heap.h"
 #include "../kernel/libc.h"
 
 #define RAMFS_MAX_FILES 16
 #define RAMFS_NAME_MAX 32
+#define RAMFS_DEFAULT_MODE 0644
 
 struct ramfs_file {
     int used;
     char name[RAMFS_NAME_MAX];
     uint8_t *data;
     size_t size;
+    uint32_t owner_uid;
+    uint32_t owner_gid;
+    uint16_t mode;
 };
 
 static struct ramfs_file files[RAMFS_MAX_FILES];
@@ -49,11 +54,17 @@ static struct ramfs_file *find_file(const char *name) {
     return 0;
 }
 
-static int write_file(const char *name, const void *data, size_t size) {
-    if (size > 0 && data == 0) {
+static int write_file(const char *name, const void *data, size_t size, int import,
+                      uint32_t owner_uid, uint32_t owner_gid, uint16_t mode) {
+    if ((size > 0 && data == 0) || mode > 0777) {
         return -1;
     }
     struct ramfs_file *file = find_file(name);
+    if (file != 0 && !import &&
+        accounts_check_permission(file->owner_uid, file->owner_gid, file->mode,
+                                  ACCOUNT_PERMISSION_WRITE) != 0) {
+        return RAMFS_PERMISSION_DENIED;
+    }
     size_t free_index = RAMFS_MAX_FILES;
     if (file == 0) {
         for (size_t index = 0; index < RAMFS_MAX_FILES; ++index) {
@@ -78,6 +89,11 @@ static int write_file(const char *name, const void *data, size_t size) {
         uint8_t *old_data = file->data;
         file->data = copy;
         file->size = size;
+        if (import) {
+            file->owner_uid = owner_uid;
+            file->owner_gid = owner_gid;
+            file->mode = mode;
+        }
         if (old_data != 0) {
             kfree(old_data);
         }
@@ -89,6 +105,15 @@ static int write_file(const char *name, const void *data, size_t size) {
     memcpy(file->name, name, strlen(name) + 1);
     file->data = copy;
     file->size = size;
+    if (import) {
+        file->owner_uid = owner_uid;
+        file->owner_gid = owner_gid;
+        file->mode = mode;
+    } else {
+        file->owner_uid = accounts_current_uid();
+        file->owner_gid = accounts_current_gid();
+        file->mode = RAMFS_DEFAULT_MODE;
+    }
     return 0;
 }
 
@@ -96,6 +121,9 @@ static void fill_info(struct ramfs_file *file, struct ramfs_file_info *info) {
     info->name = file->name;
     info->data = file->data;
     info->size = file->size;
+    info->owner_uid = file->owner_uid;
+    info->owner_gid = file->owner_gid;
+    info->mode = file->mode;
 }
 
 int ramfs_init(void) {
@@ -104,9 +132,9 @@ int ramfs_init(void) {
     static const char motd[] = "Step 3: shell and RAMFS\n";
     memset(files, 0, sizeof(files));
     initialized = 0;
-    if (write_file("hello.txt", hello, sizeof(hello) - 1) != 0 ||
-        write_file("readme.txt", readme, sizeof(readme) - 1) != 0 ||
-        write_file("motd.txt", motd, sizeof(motd) - 1) != 0) {
+    if (write_file("hello.txt", hello, sizeof(hello) - 1, 1, 0, 0, 0444) != 0 ||
+        write_file("readme.txt", readme, sizeof(readme) - 1, 1, 0, 0, 0444) != 0 ||
+        write_file("motd.txt", motd, sizeof(motd) - 1, 1, 0, 0, 0444) != 0) {
         return -1;
     }
     initialized = 1;
@@ -118,7 +146,16 @@ int ramfs_write_file(const char *path, const void *data, size_t size) {
     if (!initialized || normalize_path(path, name) != 0) {
         return -1;
     }
-    return write_file(name, data, size);
+    return write_file(name, data, size, 0, 0, 0, RAMFS_DEFAULT_MODE);
+}
+
+int ramfs_import_file(const char *path, const void *data, size_t size,
+                      uint32_t owner_uid, uint32_t owner_gid, uint16_t mode) {
+    char name[RAMFS_NAME_MAX];
+    if (!initialized || normalize_path(path, name) != 0) {
+        return -1;
+    }
+    return write_file(name, data, size, 1, owner_uid, owner_gid, mode);
 }
 
 int ramfs_remove_file(const char *path) {
@@ -130,10 +167,30 @@ int ramfs_remove_file(const char *path) {
     if (file == 0) {
         return -1;
     }
+    if (accounts_check_permission(file->owner_uid, file->owner_gid, file->mode,
+                                  ACCOUNT_PERMISSION_WRITE) != 0) {
+        return RAMFS_PERMISSION_DENIED;
+    }
     if (file->data != 0) {
         kfree(file->data);
     }
     memset(file, 0, sizeof(*file));
+    return 0;
+}
+
+int ramfs_set_mode(const char *path, uint16_t mode) {
+    char name[RAMFS_NAME_MAX];
+    if (!initialized || normalize_path(path, name) != 0 || mode > 0777) {
+        return -1;
+    }
+    struct ramfs_file *file = find_file(name);
+    if (file == 0) {
+        return -1;
+    }
+    if (accounts_current_uid() != 0 && accounts_current_uid() != file->owner_uid) {
+        return RAMFS_PERMISSION_DENIED;
+    }
+    file->mode = mode;
     return 0;
 }
 
@@ -157,6 +214,10 @@ int ramfs_read_file(const char *path, struct ramfs_file_info *info) {
     struct ramfs_file *file = find_file(name);
     if (file == 0) {
         return -1;
+    }
+    if (accounts_check_permission(file->owner_uid, file->owner_gid, file->mode,
+                                  ACCOUNT_PERMISSION_READ) != 0) {
+        return RAMFS_PERMISSION_DENIED;
     }
     fill_info(file, info);
     return 0;
@@ -185,6 +246,10 @@ int ramfs_get_file(size_t index, struct ramfs_file_info *info) {
         }
         if (index == 0) {
             fill_info(&files[file_index], info);
+            if (accounts_check_permission(files[file_index].owner_uid, files[file_index].owner_gid,
+                                          files[file_index].mode, ACCOUNT_PERMISSION_READ) != 0) {
+                info->data = 0;
+            }
             return 0;
         }
         --index;
@@ -209,9 +274,12 @@ int ramfs_self_test(void) {
         ramfs_write_file("selftest.tmp", first, sizeof(first) - 1) != 0 ||
         ramfs_read_file("/selftest.tmp", &info) != 0 ||
         info.size != sizeof(first) - 1 || !bytes_equal(info.data, first, info.size) ||
+        info.owner_uid != accounts_current_uid() || info.owner_gid != accounts_current_gid() ||
+        info.mode != RAMFS_DEFAULT_MODE ||
         ramfs_write_file("selftest.tmp", second, sizeof(second) - 1) != 0 ||
         ramfs_read_file("selftest.tmp", &info) != 0 ||
         info.size != sizeof(second) - 1 || !bytes_equal(info.data, second, info.size) ||
+        info.owner_uid != accounts_current_uid() || info.mode != RAMFS_DEFAULT_MODE ||
         ramfs_remove_file("selftest.tmp") != 0 ||
         ramfs_read_file("selftest.tmp", &info) == 0) {
         return -1;
