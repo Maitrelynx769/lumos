@@ -89,3 +89,7 @@ Les captures QEMU ont également été inspectées pour le rendu initial, la fer
 - Horloge basée sur l’uptime PIT, pas sur une RTC.
 - Résolution minimale acceptée : 800×600 ; la configuration demandée est 1024×768.
 - Pas de Secure Boot de production, de SMP ou de protection mémoire entre les applications à cette étape. Le boot UEFI GOP et le test Secure Boot QEMU sont documentés dans [le guide UEFI](uefi.md).
+
+## 7. Fallback texte
+
+Le variant graphique déclare aussi la prise en charge EGA texte dans son header Multiboot2. Si le bootloader fournit une console EGA texte au lieu d’un framebuffer RGB compatible, le noyau utilise la console VGA texte au lieu d’initialiser le bureau graphique. Si le firmware ne fournit aucune console utilisable, seule la sortie série permet de diagnostiquer le boot ; ce fallback ne garantit pas le boot UEFI sur un firmware ancien.

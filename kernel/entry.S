@@ -6,6 +6,11 @@ multiboot_header:
     .long multiboot_header_end - multiboot_header
     .long -(0xE85250D6 + (multiboot_header_end - multiboot_header))
 #ifndef LUMOS_TEXT_MODE
+    .short 4
+    .short 0
+    .long 12
+    .long 2
+    .balign 8
     .short 5
     .short 0
     .long 20

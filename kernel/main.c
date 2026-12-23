@@ -213,7 +213,11 @@ void kmain(uint32_t magic, uint32_t information) {
 #ifndef LUMOS_TEXT_MODE
     struct framebuffer_info framebuffer;
     int framebuffer_status = multiboot2_find_framebuffer(information, &framebuffer);
-    if (framebuffer_status == 1) {
+    if (framebuffer_status == 1 && framebuffer.memory_model == MULTIBOOT2_FRAMEBUFFER_EGA_TEXT) {
+        serial_puts("Video: EGA text fallback\n");
+        serial_puts("VGA text mode: OK\n");
+        vga_puts("VGA text mode: OK\n");
+    } else if (framebuffer_status == 1) {
         serial_puts("Framebuffer: ");
         serial_print_decimal(framebuffer.width);
         serial_putc('x');
